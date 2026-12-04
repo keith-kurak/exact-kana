@@ -336,24 +336,24 @@ test "the cross game: a right answer adds to the chain, a wrong one ends it, the
   clock +1100
   clock data
   expect text "game-chain" == "2"
-  expect text "game-score" == "2"
+  expect text "game-max" == "2"
   tap "game-a-ne"
   expect state flash == "bad"
   clock +400
   clock data
   expect state round == 2
   expect text "game-chain" == "0"
-  expect text "game-score" == "2"
+  expect text "game-max" == "2"
   tap "game-a-na"
   clock +1100
   clock data
   expect text "game-chain" == "1"
-  expect text "game-score" == "2"
+  expect text "game-max" == "2"
   clock +60000
   clock data
   expect state game == "over"
   expect text "hud-best" == "2"
-  expect text "game-score" == "2"
+  expect text "game-max" == "2"
   expect tree missing "game-chain"
   expect tree has "game-again"
   tap "game-kind"

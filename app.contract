@@ -560,6 +560,13 @@ component ExactKana
                                 else if c.kind == "again"
                                   // exact-accept lower-colour-one-scheme
                                   image "symbol:refresh" color="#ffffff" width=24 height=24
+                                else if c.kind == "score" and gameKind == "cross"
+                                  // The cross game's score is the longest chain: the number with a small "max" over its end.
+                                  row align-items="flex-start" justify-content="center"
+                                    // exact-accept lower-colour-one-scheme
+                                    text c.kana font-size=24 line-height=1.1 color="#ffffff" font-variant-numeric="tabular-nums" testId="game-max"
+                                    // exact-accept lower-colour-one-scheme
+                                    text "max" font-size=9 font-style="italic" line-height=1 margin-top=1 color="#ffffff" aria-hidden=true
                                 else
                                   // A cross game's words come in one after the other, by `order`, when the round (`stamp`) changes.
                                   for stamp in [c.stamp] key=stamp
