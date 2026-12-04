@@ -64,6 +64,8 @@ shape Cell
   enter: string
   look: string
   mark: string
+  order: number
+  stamp: string
 
 shape KanaRow
   key: string
@@ -164,6 +166,8 @@ component ExactKana
   state gameKind = "match"
   state round = 0
   state chain = 0
+  // The next round's words are coming in: no answer counts yet.
+  state dealing = false
   state bestCrossKatakana = 0 persist
   state bestCrossHiragana = 0 persist
   state notice = ""
@@ -190,6 +194,8 @@ component ExactKana
     every(1000, tick)
   task flashing when flash == "good" or flash == "bad" key=flash
     after(280, flashNext)
+  task dealt when dealing key=round
+    after(600, endDeal)
   task fading when flash == "fade"
     after(150, flashNext)
 
@@ -236,6 +242,7 @@ component ExactKana
     matched = []
     round = 0
     chain = 0
+    dealing = false
     score = 0
     count = 3
     timeLeft = 60
@@ -295,8 +302,10 @@ component ExactKana
         haptic("selection")
   // The cross game: a tap on an answer is a try. A right one adds to the chain, and the
   // score is the longest chain; a wrong one ends the chain.
+  action endDeal
+    dealing = false
   action pickCross(r: string, m: string)
-    if game == "play" and flash == "" and not paused
+    if game == "play" and flash == "" and not paused and not dealing
       selR = r
       if m == "yes"
         flash = "good"
@@ -326,6 +335,7 @@ component ExactKana
         matched = matched.concat([selL])
       if flash == "good"
         round = round + 1
+        dealing = true
       selL = ""
       selR = ""
       flash = ""
@@ -465,7 +475,7 @@ component ExactKana
                           view height=1 width=30 background-color="-exact-secondary-label"
                           text "ひらがな" font-size=10 color=(kanaType == "hiragana" ? "-exact-system-blue" : "-exact-secondary-label")
                       // Which game, by the layout of its dots: two columns, or a cross.
-                      button press=toggleGameKind disabled=running opacity=(running ? 0.4 : 1) aria-label=(gameKind == "match" ? "Matching game. Switch to the cross game" : "Cross game. Switch to the matching game") testId="game-kind" appearance="none" background-color="transparent" border="none" padding=0
+                      button press=toggleGameKind disabled=running opacity=(running ? 0.4 : 1) aria-label=(gameKind == "match" ? "Matching game. Switch to the cross game" : "Cross game. Switch to the matching game") testId="game-kind" margin-left=14 appearance="none" background-color="transparent" border="none" padding=0
                         row align-items="center" gap=7
                           row gap=7 aria-hidden=true
                             for side in ["l", "r"] key=side
@@ -551,8 +561,10 @@ component ExactKana
                                   // exact-accept lower-colour-one-scheme
                                   image "symbol:refresh" color="#ffffff" width=24 height=24
                                 else
-                                  // exact-accept lower-colour-one-scheme
-                                  text c.kana font-size=(c.caption != "" and showLabels ? 20 : c.kana.length > 2 ? 18 : c.kana.length > 1 ? 22 : 30) line-height=1.1 color="#ffffff" font-variant-numeric="tabular-nums"
+                                  // A cross game's words come in one after the other, by `order`, when the round (`stamp`) changes.
+                                  for stamp in [c.stamp] key=stamp
+                                    // exact-accept lower-colour-one-scheme
+                                    text c.kana font-size=(c.caption != "" and showLabels ? 20 : c.kana.length > 2 ? 18 : c.kana.length > 1 ? 22 : 30) line-height=1.1 color="#ffffff" font-variant-numeric="tabular-nums" animation=(c.stamp == "" ? "none" : `fadein 160ms ease-out ${c.order * 110}ms both`)
                                   if c.caption != "" and showLabels
                                     // exact-accept lower-colour-one-scheme
                                     text c.caption font-size=10 line-height=1 color="#ffffff"

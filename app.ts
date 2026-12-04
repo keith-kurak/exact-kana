@@ -31,7 +31,7 @@ type Dot = KanaRow['cells'][number];
 // A dot that slides out says where it comes from: `dx`, `dy` are whole places back to the
 // dot it leaves (right and down are positive), `enter` the keyframes for that slide, and
 // `level` when it folds away again: 1 with the column of forms, 2 with a form's yōon.
-const still = { level: 0, dx: 0, dy: 0, enter: '', look: '', mark: '' };
+const still = { level: 0, dx: 0, dy: 0, enter: '', look: '', mark: '', order: 0, stamp: '' };
 const blank = (key: string): Dot => ({ key, kind: 'blank', kana: '', romaji: '', caption: '', hasForms: false, ...still });
 
 // The dakuten and handakuten forms of the kana at a place, each with its row's consonant.
@@ -77,7 +77,7 @@ function formsBoard(data: KanaData, focus: string, expand: string, roomUp: numbe
   const step = up >= stack.length ? -1 : down >= stack.length ? 1 : up >= down ? -1 : 1;
   const dot = (kana: string, level: number, dx: number, dy: number): Dot => ({
     key: `form-${kana}`, kind: 'kana', kana, romaji: data.kanaToRomaji[kana], caption: data.kanaToRomaji[kana], hasForms: false,
-    look: '', mark: '', level, dx, dy, enter: dy > 0 ? `up${dy}` : dy < 0 ? `down${-dy}` : dx < 0 ? `right${-dx}` : dx > 0 ? `left${dx}` : '',
+    look: '', mark: '', order: 0, stamp: '', level, dx, dy, enter: dy > 0 ? `up${dy}` : dy < 0 ? `down${-dy}` : dx < 0 ? `right${-dx}` : dx > 0 ? `left${dx}` : '',
   });
   // A form's yōon go in the free places beside it: to its right when they fit there.
   const across = (cells: Dot[], yoon: string[], level: number) => {
@@ -223,13 +223,18 @@ function demoCross(step: number): { round: number; cross: Cross; looks: Record<s
 // show the demo in the field, `count` the countdown, `play` the game: the matching game's
 // two columns, or the cross game's prompt with an answer over, under and beside it. The
 // cross game's chain is in the first row's last place while it plays.
+// The answers' places clockwise: over, right, under, left.
+const CLOCKWISE = [0, 2, 3, 1];
 function gameBoard(data: KanaData, view: string): KanaRow[] {
   const [mode, seed, matched, count, score, step, kind, round, chain] = view.split('|');
   const idle = mode === 'ready' || mode === 'over', cross = kind === 'cross';
   const demo = idle && !cross ? demoSides(Number(step)) : undefined;
   const sides = cross ? undefined : mode === 'play' ? gameSides(poolOf(data), Number(seed), matched === '' ? [] : matched.split(',')) : demo;
   const crossDemo = idle && cross ? demoCross(Number(step)) : undefined;
-  const asked = !cross ? undefined : mode === 'play' ? { round: Number(round), cross: crossRound(poolOf(data), Number(seed), Number(round)), looks: {} as Record<string, string> } : crossDemo;
+  const lastRight = (pool: Pair[], poolSeed: number, n: number) => n > 0 ? crossRound(pool, poolSeed, n - 1).answers.findIndex((a) => a.mark === 'yes') : 1;
+  const asked = !cross ? undefined : mode === 'play'
+    ? { round: Number(round), cross: crossRound(poolOf(data), Number(seed), Number(round)), looks: {} as Record<string, string>, from: lastRight(poolOf(data), Number(seed), Number(round)) }
+    : crossDemo && { ...crossDemo, from: lastRight(SHAPES, 7, crossDemo.round) };
   const info = (kind: string, text: string): Dot => ({ key: `${kind}-${text}`, kind, kana: text, romaji: '', caption: '', hasForms: false, ...still });
   // The answers' places: over, left, right, under the prompt at row 5, column 2.
   const places = [[4, 2], [5, 1], [5, 3], [6, 2]];
@@ -241,9 +246,13 @@ function gameBoard(data: KanaData, view: string): KanaRow[] {
       cells[4] = { ...info('right', other), romaji: other, look: demo?.looks[other] ?? '' };
     }
     if (asked) {
-      if (row === 5) cells[2] = { ...info('prompt', asked.cross.prompt), key: `x-${asked.round}-p`, romaji: asked.cross.target.romaji };
+      // The dots stay and their words change. `stamp` names the round, and `order` says
+      // when a word comes in: the answers clockwise from the one after the last right
+      // answer, then the prompt.
+      const stamp = `${asked.round}`;
+      if (row === 5) cells[2] = { ...info('prompt', asked.cross.prompt), key: 'x-p', romaji: asked.cross.target.romaji, order: 4, stamp };
       asked.cross.answers.forEach((answer, i) => {
-        if (places[i][0] === row) cells[places[i][1]] = { ...info('answer', answer.text), key: `x-${asked.round}-${i}`, romaji: answer.romaji, mark: answer.mark, look: asked.looks[answer.romaji] ?? '' };
+        if (places[i][0] === row) cells[places[i][1]] = { ...info('answer', answer.text), key: `x-${i}`, romaji: answer.romaji, mark: answer.mark, look: asked.looks[answer.romaji] ?? '', order: (CLOCKWISE.indexOf(i) - CLOCKWISE.indexOf(asked.from) + 3) % 4, stamp };
       });
     }
     if (row === 0) {

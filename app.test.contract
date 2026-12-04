@@ -326,12 +326,14 @@ test "the cross game: a right answer adds to the chain, a wrong one ends it, the
   tap "game-a-we"
   expect state flash == "good"
   clock +400
+  expect state dealing == true
+  clock +700
   clock data
   expect state round == 1
   expect text "game-prompt" == "ト"
   expect tree missing "game-a-we"
   tap "game-a-to"
-  clock +400
+  clock +1100
   clock data
   expect text "game-chain" == "2"
   expect text "game-score" == "2"
@@ -343,7 +345,7 @@ test "the cross game: a right answer adds to the chain, a wrong one ends it, the
   expect text "game-chain" == "0"
   expect text "game-score" == "2"
   tap "game-a-na"
-  clock +400
+  clock +1100
   clock data
   expect text "game-chain" == "1"
   expect text "game-score" == "2"

@@ -35,7 +35,8 @@ An [Exact](https://github.com/expo/exact) app that does what the Expo app
 - **The cross game.** A switch in the game's top bar, beside the script switch, picks the
   game. It shows each game by the layout of its dots: two columns, or a cross. In the cross
   game a kana or a romaji is in the middle and four answers are over, under and beside it.
-  Tap its partner. A right answer adds to the chain and all five dots change. A wrong answer
+  Tap its partner. A right answer adds to the chain. Then the five dots stay and their words change: the
+  new answers come in clockwise from the dot after the right answer, and the middle last. A wrong answer
   ends the chain. The score, in the top left corner, is the longest chain in one minute; the
   chain now is in the top right corner. Each game has its own top score for each script, and
   its own demo. The demos go on with no restart.
