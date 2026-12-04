@@ -106,7 +106,9 @@ fn isFolded(level: number, folding: string): bool = (level == 2 and folding != "
 // How a game dot looks: "lit" when picked, "good" for a match, "bad" for a miss, "gone" when
 // its match has left. The demo's dots say their own look; the game's come from the picks.
 fn lookOf(c: Cell, selL: string, selR: string, flash: string, goneL: string, goneR: string): string = c.look != "" ? c.look : (c.kind == "left" and c.kana == goneL) or (c.kind == "right" and c.romaji == goneR) ? "gone" : (c.kind == "left" and c.kana == selL) or (c.kind == "right" and c.romaji == selR) ? (flash == "bad" ? "bad" : flash == "" ? "lit" : "good") : ""
-fn gameColor(kind: string, look: string): string = kind == "start" or kind == "again" ? "-exact-system-green" : kind == "count" or kind == "score" ? "-exact-system-gray" : look == "good" or look == "gone" ? "-exact-system-green" : look == "bad" ? "-exact-system-red" : look == "lit" ? "light-dark(#0050b8, #63b0ff)" : "-exact-system-blue"
+// The demo's dots are grey, with pale greens and reds: the field there is not for play.
+fn gameColor(kind: string, look: string, demo: bool): string = kind == "start" or kind == "again" ? "-exact-system-green" : kind == "count" or kind == "score" ? "-exact-system-gray" : demo ? demoColor(look) : look == "good" or look == "gone" ? "-exact-system-green" : look == "bad" ? "-exact-system-red" : look == "lit" ? "light-dark(#0050b8, #63b0ff)" : "-exact-system-blue"
+fn demoColor(look: string): string = look == "good" or look == "gone" ? "light-dark(#8fd3a1, #2f6b3d)" : look == "bad" ? "light-dark(#f0a09b, #7a3531)" : look == "lit" ? "light-dark(#a2a2a7, #6c6c70)" : "light-dark(#c7c7cc, #48484a)"
 fn gameTestId(kind: string, romaji: string): string = kind == "left" ? `game-l-${romaji}` : kind == "right" ? `game-r-${romaji}` : `game-${kind}`
 fn gameLabel(kind: string, text: string): string = kind == "start" ? "Start" : kind == "again" ? "Play again" : kind == "count" ? `Starts in ${text}` : kind == "score" ? `Score ${text}` : text
 fn clockOf(s: number): string = `${floor(s / 60)}:${s % 60 < 10 ? "0" : ""}${s % 60}`
@@ -175,7 +177,7 @@ component ExactKana
   task countDown when game == "count" and not paused
     every(1000, countNext)
   task demo when game == "ready" and demoOn
-    every(450, demoNext)
+    every(600, demoNext)
   task gameClock when game == "play" and not paused
     every(1000, tick)
   task flashing when flash == "good" or flash == "bad" key=flash
@@ -473,11 +475,11 @@ component ExactKana
                             // A ring round a dot says a long press does something there.
                             // In the game the ring says the dot is picked.
                             if c.hasForms or lookOf(c, selL, selR, flash, goneL, goneR) != ""
-                              view position="absolute" left="calc(50% - 29px)" top=4 width=58 height=58 box-sizing="border-box" border-radius=29 border="2px solid" border-color=(game != "" ? gameColor(c.kind, lookOf(c, selL, selR, flash, goneL, goneR)) : rowColor(colorIndex, ri)) pointer-events="none" aria-hidden=true
+                              view position="absolute" left="calc(50% - 29px)" top=4 width=58 height=58 box-sizing="border-box" border-radius=29 border="2px solid" border-color=(game != "" ? gameColor(c.kind, lookOf(c, selL, selR, flash, goneL, goneR), game == "ready" or game == "over") : rowColor(colorIndex, ri)) pointer-events="none" aria-hidden=true
                                 animation=(c.level == 0 ? "fadein 140ms ease-out both" : "none")
                                 -exact-exit-animation="fadeout 120ms ease-in both"
                             if c.kind != "blank"
-                              button id=`dot-${c.key}` press=pressDot(c.kind, c.kana, c.romaji) contextmenu=showForms(c.kana, c.key, c.hasForms) aria-label=(c.kind == "close" ? "Close other forms" : c.kind == "kana" ? `${c.kana}, ${c.romaji}` : gameLabel(c.kind, c.kana)) testId=(c.kind == "close" ? "dot-close" : c.kind == "kana" ? `kana-${c.romaji}` : gameTestId(c.kind, c.romaji)) appearance="none" width=50 height=50 border-radius=25 border="none" padding=0 background-color=(c.kind == "close" ? "-exact-system-red" : game != "" ? gameColor(c.kind, lookOf(c, selL, selR, flash, goneL, goneR)) : rowColor(colorIndex, ri)) background-image=(c.kind == "close" or game != "" ? "none" : rowShade(colorIndex, ri)) display="flex" flex-direction="column" align-items="center" justify-content="center"
+                              button id=`dot-${c.key}` press=pressDot(c.kind, c.kana, c.romaji) contextmenu=showForms(c.kana, c.key, c.hasForms) aria-label=(c.kind == "close" ? "Close other forms" : c.kind == "kana" ? `${c.kana}, ${c.romaji}` : gameLabel(c.kind, c.kana)) testId=(c.kind == "close" ? "dot-close" : c.kind == "kana" ? `kana-${c.romaji}` : gameTestId(c.kind, c.romaji)) appearance="none" width=50 height=50 border-radius=25 border="none" padding=0 background-color=(c.kind == "close" ? "-exact-system-red" : game != "" ? gameColor(c.kind, lookOf(c, selL, selR, flash, goneL, goneR), game == "ready" or game == "over") : rowColor(colorIndex, ri)) background-image=(c.kind == "close" or game != "" ? "none" : rowShade(colorIndex, ri)) display="flex" flex-direction="column" align-items="center" justify-content="center"
                                 // A table dot fades out fast when the forms open, and back in when they close.
                                 animation=(c.kind != "close" and c.level == 0 ? "fadein 140ms ease-out both" : "none")
                                 -exact-exit-animation="fadeout 120ms ease-in both"

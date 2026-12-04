@@ -213,7 +213,7 @@ test "the game: Start, a countdown, a match scores, a miss stays, and the minute
   expect tree missing "kana-ka"
   expect tree missing "game-score"
   expect state table.2.cells.0.kind == "left"
-  clock +950
+  clock +1250
   clock data
   expect state demoStep == 2
   expect state table.0.cells.4.kind == "start"
