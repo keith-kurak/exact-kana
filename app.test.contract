@@ -302,3 +302,63 @@ test "the game keeps a top score for each script, and Leave asks first"
   clock settle
   expect state game == ""
   expect tree has "kana-ka"
+
+test "the cross game: a right answer adds to the chain, a wrong one ends it, the score is the longest chain"
+  tap "continue"
+  clock data
+  tap "play-game"
+  clock data
+  tap "game-kind"
+  clock data
+  expect state gameKind == "cross"
+  expect state table.5.cells.2.kind == "prompt"
+  expect state table.4.cells.2.kind == "answer"
+  expect state table.5.cells.1.kind == "answer"
+  expect tree has "game-start"
+  clock +1900
+  clock data
+  expect state demoStep == 3
+  tap "game-start"
+  clock +3100
+  clock data
+  expect text "game-prompt" == "ヱ"
+  expect text "game-chain" == "0"
+  tap "game-a-we"
+  expect state flash == "good"
+  clock +400
+  clock data
+  expect state round == 1
+  expect text "game-prompt" == "ト"
+  expect tree missing "game-a-we"
+  tap "game-a-to"
+  clock +400
+  clock data
+  expect text "game-chain" == "2"
+  expect text "game-score" == "2"
+  tap "game-a-ne"
+  expect state flash == "bad"
+  clock +400
+  clock data
+  expect state round == 2
+  expect text "game-chain" == "0"
+  expect text "game-score" == "2"
+  tap "game-a-na"
+  clock +400
+  clock data
+  expect text "game-chain" == "1"
+  expect text "game-score" == "2"
+  clock +60000
+  clock data
+  expect state game == "over"
+  expect text "hud-best" == "2"
+  expect text "game-score" == "2"
+  expect tree missing "game-chain"
+  expect tree has "game-again"
+  tap "game-kind"
+  clock data
+  expect state gameKind == "match"
+  expect text "hud-best" == "0"
+  expect tree has "game-start"
+  reload
+  expect state bestCrossKatakana == 2
+  expect state bestKatakana == 0

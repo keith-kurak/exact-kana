@@ -25,12 +25,13 @@ const DAKUTEN = ['゛', '゜'];
 
 // The grid is a board of dots. A dot says what it shows and what a tap does:
 // `kana` types its kana, `close` leaves the forms board, `blank` is an empty place. The game
-// has its own kinds: `left`, `right`, `start`, `count`, `score`, `again`.
+// has its own kinds: `left`, `right`, `prompt`, `answer`, `start`, `count`, `score`, `chain`,
+// `again`.
 type Dot = KanaRow['cells'][number];
 // A dot that slides out says where it comes from: `dx`, `dy` are whole places back to the
 // dot it leaves (right and down are positive), `enter` the keyframes for that slide, and
 // `level` when it folds away again: 1 with the column of forms, 2 with a form's yōon.
-const still = { level: 0, dx: 0, dy: 0, enter: '', look: '' };
+const still = { level: 0, dx: 0, dy: 0, enter: '', look: '', mark: '' };
 const blank = (key: string): Dot => ({ key, kind: 'blank', kana: '', romaji: '', caption: '', hasForms: false, ...still });
 
 // The dakuten and handakuten forms of the kana at a place, each with its row's consonant.
@@ -76,7 +77,7 @@ function formsBoard(data: KanaData, focus: string, expand: string, roomUp: numbe
   const step = up >= stack.length ? -1 : down >= stack.length ? 1 : up >= down ? -1 : 1;
   const dot = (kana: string, level: number, dx: number, dy: number): Dot => ({
     key: `form-${kana}`, kind: 'kana', kana, romaji: data.kanaToRomaji[kana], caption: data.kanaToRomaji[kana], hasForms: false,
-    look: '', level, dx, dy, enter: dy > 0 ? `up${dy}` : dy < 0 ? `down${-dy}` : dx < 0 ? `right${-dx}` : dx > 0 ? `left${dx}` : '',
+    look: '', mark: '', level, dx, dy, enter: dy > 0 ? `up${dy}` : dy < 0 ? `down${-dy}` : dx < 0 ? `right${-dx}` : dx > 0 ? `left${dx}` : '',
   });
   // A form's yōon go in the free places beside it: to its right when they fit there.
   const across = (cells: Dot[], yoon: string[], level: number) => {
@@ -159,19 +160,24 @@ function gameSides(pool: Pair[], seed: number, matched: string[]): { left: Pair[
 // The demo plays the game with shapes: a full shape on the left goes with its outline on the
 // right. It is a function of its step alone. An attempt is four steps: rest, the left dot
 // picked, both picked (green for a match, red for a miss), then the match gone. Every third
-// attempt is a miss. After 24 attempts it starts again.
+// attempt is a miss. It has no end.
 const SHAPES: Pair[] = ['●○', '▲△', '■□', '◆◇', '★☆', '▼▽', '◀◁', '▶▷', '♠♤', '♣♧', '♥♡', '⬟⬠', '⬢⬡', '◉◎']
   .map((pair) => ({ kana: pair[0], romaji: pair[1] }));
+// The matches the demo made in its attempts so far, kept so that a step does not play them all
+// again: the demo goes on with no end and no restart.
+const demoMatches: string[] = [];
+let demoTried = 0;
 function demoSides(step: number): { left: Pair[]; right: string[]; looks: Record<string, string> } {
-  const attempt = Math.floor(step / 4) % 24, phase = step % 4, matched: string[] = [];
+  const attempt = Math.floor(step / 4), phase = step % 4;
+  if (attempt < demoTried) { demoMatches.length = 0; demoTried = 0; }
   const tryAt = (n: number) => {
-    const sides = gameSides(SHAPES, 7, matched), next = rand(100 + n);
+    const sides = gameSides(SHAPES, 7, demoMatches), next = rand(100 + n);
     const from = sides.left.filter((p) => sides.right.includes(p.romaji) === (n % 3 !== 2));
     const kana = from[Math.floor(next() * from.length)];
     const waiting = sides.right.filter((r) => !sides.left.some((p) => p.romaji === r));
     return { sides, kana, romaji: n % 3 !== 2 ? kana.romaji : waiting[Math.floor(next() * waiting.length)], miss: n % 3 === 2 };
   };
-  for (let n = 0; n < attempt; n++) { const t = tryAt(n); if (!t.miss) matched.push(t.kana.kana); }
+  for (; demoTried < attempt; demoTried++) { const t = tryAt(demoTried); if (!t.miss) demoMatches.push(t.kana.kana); }
   const now = tryAt(attempt), looks: Record<string, string> = {};
   if (phase === 1) looks[now.kana.kana] = 'lit';
   if (phase === 2) looks[now.kana.kana] = looks[now.romaji] = now.miss ? 'bad' : 'good';
@@ -179,14 +185,54 @@ function demoSides(step: number): { left: Pair[]; right: string[]; looks: Record
   return { ...now.sides, looks };
 }
 
+// ---- The cross game ----
+// A round is its seed and its number: a prompt in the middle and four answers round it, one
+// of them the prompt's partner. The prompt is a kana with romaji answers, or a romaji with
+// kana answers.
+type Cross = { prompt: string; target: Pair; answers: { text: string; romaji: string; mark: string }[] };
+function crossRound(pool: Pair[], seed: number, round: number): Cross {
+  const base = (n: number) => Math.floor(rand(seed * 7919 + n)() * pool.length);
+  // Not the target of the round before.
+  const at = round > 0 && base(round) === base(round - 1) ? (base(round) + 1) % pool.length : base(round);
+  const next = rand(seed * 104729 + round), target = pool[at], others: Pair[] = [];
+  while (others.length < 3) {
+    const p = pool[Math.floor(next() * pool.length)];
+    if (p !== target && !others.includes(p)) others.push(p);
+  }
+  others.splice(Math.floor(next() * 4), 0, target);
+  const askKana = next() < 0.5;
+  return {
+    prompt: askKana ? target.kana : target.romaji, target,
+    answers: others.map((p) => ({ text: askKana ? p.romaji : p.kana, romaji: p.romaji, mark: p === target ? 'yes' : 'no' })),
+  };
+}
+// The cross game's demo: an attempt is three steps, the last with an answer picked. Every
+// fourth attempt is a miss, and the same round is tried again after it.
+function demoCross(step: number): { round: number; cross: Cross; looks: Record<string, string> } {
+  const attempt = Math.floor(step / 3), miss = attempt % 4 === 3, round = attempt - Math.floor(attempt / 4);
+  const cross = crossRound(SHAPES, 7, round), looks: Record<string, string> = {};
+  if (step % 3 === 2) {
+    const picked = cross.answers.find((a) => (a.mark === 'yes') !== miss)!;
+    looks[picked.romaji] = miss ? 'bad' : 'good';
+  }
+  return { round, cross, looks };
+}
+
 // The game's board: nine rows. The score is in the first row's first place and Start (or Play
 // Again) in its last; then a free row, then the seven rows of the field. `ready` and `over`
-// show the demo in the field, `count` the countdown, `play` the kana and the romaji.
+// show the demo in the field, `count` the countdown, `play` the game: the matching game's
+// two columns, or the cross game's prompt with an answer over, under and beside it. The
+// cross game's chain is in the first row's last place while it plays.
 function gameBoard(data: KanaData, view: string): KanaRow[] {
-  const [mode, seed, matched, count, score, step] = view.split('|');
-  const demo = mode === 'ready' || mode === 'over' ? demoSides(Number(step)) : undefined;
-  const sides = mode === 'play' ? gameSides(poolOf(data), Number(seed), matched === '' ? [] : matched.split(',')) : demo;
+  const [mode, seed, matched, count, score, step, kind, round, chain] = view.split('|');
+  const idle = mode === 'ready' || mode === 'over', cross = kind === 'cross';
+  const demo = idle && !cross ? demoSides(Number(step)) : undefined;
+  const sides = cross ? undefined : mode === 'play' ? gameSides(poolOf(data), Number(seed), matched === '' ? [] : matched.split(',')) : demo;
+  const crossDemo = idle && cross ? demoCross(Number(step)) : undefined;
+  const asked = !cross ? undefined : mode === 'play' ? { round: Number(round), cross: crossRound(poolOf(data), Number(seed), Number(round)), looks: {} as Record<string, string> } : crossDemo;
   const info = (kind: string, text: string): Dot => ({ key: `${kind}-${text}`, kind, kana: text, romaji: '', caption: '', hasForms: false, ...still });
+  // The answers' places: over, left, right, under the prompt at row 5, column 2.
+  const places = [[4, 2], [5, 1], [5, 3], [6, 2]];
   return [0, 1, 2, 3, 4, 5, 6, 7, 8].map((row) => {
     const cells = [0, 1, 2, 3, 4].map((c) => blank(`g${row}-${c}`));
     if (sides && row >= 2) {
@@ -194,10 +240,17 @@ function gameBoard(data: KanaData, view: string): KanaRow[] {
       cells[0] = { ...info('left', kana), key: `left-${kana}`, romaji, look: demo?.looks[kana] ?? '' };
       cells[4] = { ...info('right', other), romaji: other, look: demo?.looks[other] ?? '' };
     }
+    if (asked) {
+      if (row === 5) cells[2] = { ...info('prompt', asked.cross.prompt), key: `x-${asked.round}-p`, romaji: asked.cross.target.romaji };
+      asked.cross.answers.forEach((answer, i) => {
+        if (places[i][0] === row) cells[places[i][1]] = { ...info('answer', answer.text), key: `x-${asked.round}-${i}`, romaji: answer.romaji, mark: answer.mark, look: asked.looks[answer.romaji] ?? '' };
+      });
+    }
     if (row === 0) {
       if (mode === 'play' || mode === 'over') cells[0] = { ...info('score', score), key: 'score' };
       if (mode === 'ready') cells[4] = info('start', '');
       if (mode === 'over') cells[4] = info('again', '');
+      if (mode === 'play' && cross) cells[4] = { ...info('chain', chain), key: 'chain' };
     }
     // One key for 3, 2 and 1, so the dot stays and only its number changes.
     if (row === 5 && mode === 'count') cells[2] = { ...info('count', count), key: 'count' };

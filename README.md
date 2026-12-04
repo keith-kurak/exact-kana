@@ -21,7 +21,7 @@ An [Exact](https://github.com/expo/exact) app that does what the Expo app
   circle changes the colour: five colours, then a rainbow with a hue a row. Each row is a
   little darker than the one over it. Both settings stay across launches.
 - **The matching game.** The game controller in the top bar opens it. A demo plays first:
-  seven shapes on each side, and the game matches them by itself, in a loop. Start is the
+  seven shapes on each side, and the game matches them by itself, with no end. Start is the
   dot in the top right corner. After a 3-2-1 countdown, seven kana are in the first column
   and seven romaji in the last. Tap one of each. A match turns green, scores a point and
   fades; a new pair of items takes its place. A miss turns red for a moment and stays. Four
@@ -32,6 +32,13 @@ An [Exact](https://github.com/expo/exact) app that does what the Expo app
   switch, the top score (one for katakana, one for hiragana) and a Leave button, which asks
   first while a game runs. The game is always blue. It is drawn on the same dots as the
   table (`gameBoard` in `app.ts`), from a seed and the matches so far.
+- **The cross game.** A switch in the game's top bar, beside the script switch, picks the
+  game. It shows each game by the layout of its dots: two columns, or a cross. In the cross
+  game a kana or a romaji is in the middle and four answers are over, under and beside it.
+  Tap its partner. A right answer adds to the chain and all five dots change. A wrong answer
+  ends the chain. The score, in the top left corner, is the longest chain in one minute; the
+  chain now is in the top right corner. Each game has its own top score for each script, and
+  its own demo. The demos go on with no restart.
 - **Words.** The `カナ` button opens the saved words, by day, and a list of common words with
   translations. A word opens a sheet: say it, translate it, copy it, delete it.
 - **Settings.** Copy all words, export them to a text file, or delete them all (asked twice).

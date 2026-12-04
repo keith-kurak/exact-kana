@@ -63,6 +63,7 @@ shape Cell
   dy: number
   enter: string
   look: string
+  mark: string
 
 shape KanaRow
   key: string
@@ -105,12 +106,12 @@ fn isFolded(level: number, folding: string): bool = (level == 2 and folding != "
 // A game dot's colour: a picked pair is green when it matches and red when it does not.
 // How a game dot looks: "lit" when picked, "good" for a match, "bad" for a miss, "gone" when
 // its match has left. The demo's dots say their own look; the game's come from the picks.
-fn lookOf(c: Cell, selL: string, selR: string, flash: string, goneL: string, goneR: string): string = c.look != "" ? c.look : (c.kind == "left" and c.kana == goneL) or (c.kind == "right" and c.romaji == goneR) ? "gone" : (c.kind == "left" and c.kana == selL) or (c.kind == "right" and c.romaji == selR) ? (flash == "bad" ? "bad" : flash == "" ? "lit" : "good") : ""
+fn lookOf(c: Cell, selL: string, selR: string, flash: string, goneL: string, goneR: string): string = c.look != "" ? c.look : (c.kind == "left" and c.kana == goneL) or (c.kind == "right" and c.romaji == goneR) ? "gone" : (c.kind == "left" and c.kana == selL) or ((c.kind == "right" or c.kind == "answer") and c.romaji == selR) ? (flash == "bad" ? "bad" : flash == "" ? "lit" : "good") : ""
 // The demo's dots are grey, with pale greens and reds: the field there is not for play.
-fn gameColor(kind: string, look: string, demo: bool): string = kind == "start" or kind == "again" ? "-exact-system-green" : kind == "count" or kind == "score" ? "-exact-system-gray" : demo ? demoColor(look) : look == "good" or look == "gone" ? "-exact-system-green" : look == "bad" ? "-exact-system-red" : look == "lit" ? "light-dark(#0050b8, #63b0ff)" : "-exact-system-blue"
+fn gameColor(kind: string, look: string, demo: bool): string = kind == "start" or kind == "again" ? "-exact-system-green" : kind == "count" or kind == "score" or kind == "chain" ? "-exact-system-gray" : kind == "prompt" and look == "" ? (demo ? "light-dark(#8e8e93, #636366)" : "-exact-system-indigo") : demo ? demoColor(look) : look == "good" or look == "gone" ? "-exact-system-green" : look == "bad" ? "-exact-system-red" : look == "lit" ? "light-dark(#0050b8, #63b0ff)" : "-exact-system-blue"
 fn demoColor(look: string): string = look == "good" or look == "gone" ? "light-dark(#8fd3a1, #2f6b3d)" : look == "bad" ? "light-dark(#f0a09b, #7a3531)" : look == "lit" ? "light-dark(#a2a2a7, #6c6c70)" : "light-dark(#c7c7cc, #48484a)"
-fn gameTestId(kind: string, romaji: string): string = kind == "left" ? `game-l-${romaji}` : kind == "right" ? `game-r-${romaji}` : `game-${kind}`
-fn gameLabel(kind: string, text: string): string = kind == "start" ? "Start" : kind == "again" ? "Play again" : kind == "count" ? `Starts in ${text}` : kind == "score" ? `Score ${text}` : text
+fn gameTestId(kind: string, romaji: string): string = kind == "left" ? `game-l-${romaji}` : kind == "right" ? `game-r-${romaji}` : kind == "answer" ? `game-a-${romaji}` : `game-${kind}`
+fn gameLabel(kind: string, text: string): string = kind == "start" ? "Start" : kind == "again" ? "Play again" : kind == "count" ? `Starts in ${text}` : kind == "score" ? `Score ${text}` : kind == "chain" ? `Chain ${text}` : text
 fn clockOf(s: number): string = `${floor(s / 60)}:${s % 60 < 10 ? "0" : ""}${s % 60}`
 fn kanaOf(w: Word): string = w.letters.map(l => l.kana).join("")
 fn romajiOf(w: Word): string = w.letters.map(l => l.romaji).join("")
@@ -158,6 +159,13 @@ component ExactKana
   state demoOn = false
   state bestKatakana = 0 persist
   state bestHiragana = 0 persist
+  // Which game: "match" (two columns) or "cross" (a prompt and four answers; the score is
+  // the longest chain of right answers).
+  state gameKind = "match"
+  state round = 0
+  state chain = 0
+  state bestCrossKatakana = 0 persist
+  state bestCrossHiragana = 0 persist
   state notice = ""
 
   resource time = exactTime() as shape Time
@@ -188,8 +196,8 @@ component ExactKana
   derive tint = tintOf(colorIndex)
   // The game is blue whatever the colour setting: green and red say match and no match.
   derive shade = game != "" ? 0 : colorIndex
-  derive gameView = game == "" ? "" : `${game}|${time.seed + plays}|${matched.join(",")}|${count}|${score}|${demoStep}`
-  derive best = kanaType == "katakana" ? bestKatakana : bestHiragana
+  derive gameView = game == "" ? "" : `${game}|${time.seed + plays}|${matched.join(",")}|${count}|${score}|${demoStep}|${gameKind}|${round}|${chain}`
+  derive best = gameKind == "match" ? (kanaType == "katakana" ? bestKatakana : bestHiragana) : (kanaType == "katakana" ? bestCrossKatakana : bestCrossHiragana)
   derive running = game == "count" or game == "play"
   derive typing = typedKana.length > 0
   derive savedCount = sum(mine.map(g => g.words.length))
@@ -226,6 +234,8 @@ component ExactKana
   action startGame
     plays = plays + 1
     matched = []
+    round = 0
+    chain = 0
     score = 0
     count = 3
     timeLeft = 60
@@ -247,14 +257,20 @@ component ExactKana
       game = "over"
       // The demo's board comes back, at rest.
       demoOn = false
-      demoStep = demoStep - demoStep % 4
+      demoStep = 0
       selL = ""
       selR = ""
       flash = ""
-      if kanaType == "katakana" and score > bestKatakana
-        bestKatakana = score
-      if kanaType == "hiragana" and score > bestHiragana
-        bestHiragana = score
+      if gameKind == "match"
+        if kanaType == "katakana" and score > bestKatakana
+          bestKatakana = score
+        if kanaType == "hiragana" and score > bestHiragana
+          bestHiragana = score
+      else
+        if kanaType == "katakana" and score > bestCrossKatakana
+          bestCrossKatakana = score
+        if kanaType == "hiragana" and score > bestCrossHiragana
+          bestCrossHiragana = score
       haptic("warning")
     else
       timeLeft = timeLeft - 1
@@ -277,15 +293,39 @@ component ExactKana
           haptic("error")
       else
         haptic("selection")
+  // The cross game: a tap on an answer is a try. A right one adds to the chain, and the
+  // score is the longest chain; a wrong one ends the chain.
+  action pickCross(r: string, m: string)
+    if game == "play" and flash == "" and not paused
+      selR = r
+      if m == "yes"
+        flash = "good"
+        score = max(score, chain + 1)
+        chain = chain + 1
+        haptic("success")
+      else
+        flash = "bad"
+        chain = 0
+        haptic("error")
+  // The other game: its demo starts.
+  action toggleGameKind
+    if not running
+      gameKind = gameKind == "match" ? "cross" : "match"
+      game = "ready"
+      demoStep = 0
+      demoOn = true
   // A match shows green, fades, then leaves the board; a miss shows red, then is let go.
+  // In the cross game a right answer shows green, then the next round comes.
   action flashNext
-    if flash == "good"
+    if flash == "good" and gameKind == "match"
       goneL = selL
       goneR = selR
       flash = "fade"
     else
       if flash == "fade"
         matched = matched.concat([selL])
+      if flash == "good"
+        round = round + 1
       selL = ""
       selR = ""
       flash = ""
@@ -307,7 +347,7 @@ component ExactKana
     typedKana = typedKana.concat([k])
     typedRomaji = typedRomaji.concat([r])
   // A dot's tap: a kana is typed (and a form picked closes the forms board); Close closes it.
-  action pressDot(kind: string, k: string, r: string)
+  action pressDot(kind: string, k: string, r: string, m: string)
     if kind == "kana"
       typedKana = typedKana.concat([k])
       typedRomaji = typedRomaji.concat([r])
@@ -319,7 +359,9 @@ component ExactKana
       closeForms()
     else if kind == "start" or kind == "again"
       startGame()
-    else
+    else if kind == "answer"
+      pickCross(r, m)
+    else if kind == "left" or kind == "right"
       pick(kind, k, r)
   // A long press on a kana that has other forms shows them in place of the table. They go
   // where the screen has room, which depends on how far the table is scrolled. A long press
@@ -422,6 +464,21 @@ component ExactKana
                           text "カタカナ" font-size=10 color=(kanaType == "katakana" ? "-exact-system-blue" : "-exact-secondary-label")
                           view height=1 width=30 background-color="-exact-secondary-label"
                           text "ひらがな" font-size=10 color=(kanaType == "hiragana" ? "-exact-system-blue" : "-exact-secondary-label")
+                      // Which game, by the layout of its dots: two columns, or a cross.
+                      button press=toggleGameKind disabled=running opacity=(running ? 0.4 : 1) aria-label=(gameKind == "match" ? "Matching game. Switch to the cross game" : "Cross game. Switch to the matching game") testId="game-kind" appearance="none" background-color="transparent" border="none" padding=0
+                        row align-items="center" gap=7
+                          row gap=7 aria-hidden=true
+                            for side in ["l", "r"] key=side
+                              column gap=2
+                                for d in [0, 1, 2] key=`${d}`
+                                  view width=6 height=6 border-radius=3 background-color=(gameKind == "match" ? "-exact-system-blue" : "-exact-secondary-label")
+                          view width=1 height=24 background-color="-exact-secondary-label"
+                          column gap=2 align-items="center" aria-hidden=true
+                            view width=6 height=6 border-radius=3 background-color=(gameKind == "cross" ? "-exact-system-blue" : "-exact-secondary-label")
+                            row gap=2
+                              for d in [0, 1, 2] key=`${d}`
+                                view width=6 height=6 border-radius=3 background-color=(gameKind == "cross" ? "-exact-system-blue" : "-exact-secondary-label")
+                            view width=6 height=6 border-radius=3 background-color=(gameKind == "cross" ? "-exact-system-blue" : "-exact-secondary-label")
                       view flex=1
                       column align-items="center"
                         // exact-accept lower-symbol-platform
@@ -480,7 +537,7 @@ component ExactKana
                                 animation=(c.level == 0 ? "fadein 140ms ease-out both" : "none")
                                 -exact-exit-animation="fadeout 120ms ease-in both"
                             if c.kind != "blank"
-                              button id=`dot-${c.key}` press=pressDot(c.kind, c.kana, c.romaji) contextmenu=showForms(c.kana, c.key, c.hasForms) aria-label=(c.kind == "close" ? "Close other forms" : c.kind == "kana" ? `${c.kana}, ${c.romaji}` : gameLabel(c.kind, c.kana)) testId=(c.kind == "close" ? "dot-close" : c.kind == "kana" ? `kana-${c.romaji}` : gameTestId(c.kind, c.romaji)) appearance="none" width=50 height=50 border-radius=25 border="none" padding=0 background-color=(c.kind == "close" ? "-exact-system-red" : game != "" ? gameColor(c.kind, lookOf(c, selL, selR, flash, goneL, goneR), game == "ready" or game == "over") : rowColor(colorIndex, ri)) background-image=(c.kind == "close" or game != "" ? "none" : rowShade(colorIndex, ri)) display="flex" flex-direction="column" align-items="center" justify-content="center"
+                              button id=`dot-${c.key}` press=pressDot(c.kind, c.kana, c.romaji, c.mark) contextmenu=showForms(c.kana, c.key, c.hasForms) aria-label=(c.kind == "close" ? "Close other forms" : c.kind == "kana" ? `${c.kana}, ${c.romaji}` : gameLabel(c.kind, c.kana)) testId=(c.kind == "close" ? "dot-close" : c.kind == "kana" ? `kana-${c.romaji}` : gameTestId(c.kind, c.romaji)) appearance="none" width=50 height=50 border-radius=25 border="none" padding=0 background-color=(c.kind == "close" ? "-exact-system-red" : game != "" ? gameColor(c.kind, lookOf(c, selL, selR, flash, goneL, goneR), game == "ready" or game == "over") : rowColor(colorIndex, ri)) background-image=(c.kind == "close" or game != "" ? "none" : rowShade(colorIndex, ri)) display="flex" flex-direction="column" align-items="center" justify-content="center"
                                 // A table dot fades out fast when the forms open, and back in when they close.
                                 animation=(c.kind != "close" and c.level == 0 ? "fadein 140ms ease-out both" : "none")
                                 -exact-exit-animation="fadeout 120ms ease-in both"
