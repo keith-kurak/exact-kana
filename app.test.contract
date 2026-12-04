@@ -1,0 +1,203 @@
+test "the welcome shows until Continue, then never again"
+  expect tree missing "show-words"
+  tap "continue"
+  expect tree has "show-words"
+  reload
+  expect tree missing "continue"
+  expect tree has "kana-ka"
+
+test "tapped kana spell a word, the keys edit it, and + saves it"
+  epoch "2026-03-15T06:30:00Z"
+  time-zone "America/Los_Angeles"
+  tap "continue"
+  clock data
+  tap "kana-ka"
+  tap "kana-na"
+  expect state typedKana == ["カ", "ナ"]
+  expect state typedRomaji == ["ka", "na"]
+  expect tree missing "show-words"
+  tap "key-long"
+  expect state typedKana == ["カ", "ナ", "ー"]
+  tap "key-back"
+  expect state typedKana == ["カ", "ナ"]
+  tap "key-save"
+  clock data
+  expect state typedKana == []
+  expect text "badge" == "1"
+  tap "show-words"
+  clock settle
+  expect text "group-2026-03-14" == "Mar 14, 2026"
+  expect tree has "word-m1"
+  reload
+  clock data
+  expect state mine.0.words.0.id == "m1"
+
+test "the switch shows hiragana, with its own small tsu"
+  tap "continue"
+  clock data
+  expect tree has "kana-ka"
+  tap "kana-type"
+  clock data
+  expect state kanaType == "hiragana"
+  expect state table.1.cells.0.kana == "か"
+  tap "kana-ne"
+  tap "key-tsu"
+  expect state typedKana == ["ね", "っ"]
+
+test "a long press shows the dakuten forms; a long press on one shows its yōon, and one is typed"
+  tap "continue"
+  clock data
+  tap "kana-hi" contextmenu
+  clock data
+  clock settle
+  expect state focus == "ヒ"
+  expect tree has "dot-close"
+  expect tree missing "kana-a"
+  expect tree has "kana-hi"
+  expect tree has "kana-bi"
+  expect tree has "kana-pi"
+  expect tree missing "kana-bya"
+  tap "kana-bi" contextmenu
+  clock data
+  clock settle
+  expect state expand == "ビ"
+  expect tree has "kana-bya"
+  expect tree missing "kana-pya"
+  tap "kana-pi" contextmenu
+  clock data
+  clock settle
+  expect tree has "kana-pya"
+  expect tree missing "kana-bya"
+  tap "kana-pyu"
+  clock data
+  expect state typedKana == ["ピュ"]
+  expect state typedRomaji == ["pyu"]
+  expect state focus == ""
+  expect state expand == ""
+  expect tree has "kana-a"
+
+test "a kana with yōon alone shows them beside it at once; one with dakuten alone shows that form"
+  tap "continue"
+  clock data
+  tap "kana-ni" contextmenu
+  clock data
+  clock settle
+  expect state table.4.cells.1.kind == "close"
+  expect state table.4.cells.2.kana == "ニャ"
+  expect state table.4.cells.4.kana == "ニョ"
+  tap "dot-close"
+  clock +500
+  clock data
+  tap "kana-ka" contextmenu
+  clock data
+  clock settle
+  expect tree has "kana-ga"
+  tap "kana-ga"
+  clock data
+  expect state typedKana == ["ガ"]
+
+test "Close leaves the forms and types nothing; a kana with no forms does not open them"
+  tap "continue"
+  clock data
+  tap "kana-a" contextmenu
+  expect state focus == ""
+  tap "kana-ho" contextmenu
+  clock data
+  clock settle
+  expect tree has "kana-po"
+  expect tree has "kana-bo"
+  tap "dot-close"
+  clock +500
+  clock data
+  expect state typedKana == []
+  expect tree has "kana-a"
+  expect tree missing "dot-close"
+
+test "labels and the colour are settings that stay"
+  tap "continue"
+  clock data
+  expect tree has "vowels"
+  tap "labels"
+  expect tree missing "vowels"
+  tap "color"
+  expect state colorIndex == 1
+  reload
+  expect tree missing "vowels"
+  expect state colorIndex == 1
+
+test "a saved word opens, and its Delete removes it"
+  tap "continue"
+  clock data
+  tap "kana-ne"
+  tap "kana-ko"
+  tap "key-save"
+  clock data
+  tap "show-words"
+  clock settle
+  tap "word-m1"
+  clock settle
+  expect tree has "word-say"
+  tap "word-delete"
+  clock data
+  clock settle
+  expect tree has "no-words"
+  expect state mine == []
+
+test "the common words have translations and no Delete"
+  tap "continue"
+  clock data
+  tap "show-words"
+  clock settle
+  expect tree has "no-words"
+  tap "list-common"
+  expect text "group-c0" == "Words of the Day"
+  tap "word-c0-0"
+  clock settle
+  expect text "word-translation" == "“cat”"
+  expect tree missing "word-delete"
+
+test "Delete Everything asks twice, then empties the words"
+  tap "continue"
+  clock data
+  tap "kana-a"
+  tap "key-save"
+  clock data
+  tap "show-words"
+  clock settle
+  tap "open-settings"
+  clock settle
+  expect state exported.text == "ア,a,2026-01-01\n"
+  tap "delete-all"
+  clock settle
+  tap "delete-yes"
+  clock settle
+  tap "delete-yes-really"
+  clock data
+  clock settle
+  expect text "notice-text" == "All words deleted!"
+  tap "notice-ok"
+  expect state mine == []
+
+test "the forms go under a kana held at the top of a scrolled table, over one with room above"
+  size 390x560
+  tap "continue"
+  clock data
+  tap "kana-ha" drag 0 -200 over 300
+  clock settle
+  tap "kana-ra" drag 0 -200 over 300
+  clock settle
+  tap "kana-hi" contextmenu
+  clock data
+  clock settle
+  expect state table.6.cells.1.kana == "ヒ"
+  expect state table.4.cells.1.kind == "blank"
+  tap "dot-close"
+  clock +500
+  clock data
+  tap "kana-ri" drag 0 200 over 300
+  clock settle
+  tap "kana-ho" contextmenu
+  clock data
+  clock settle
+  expect state roomUp >= 2
+  expect state table.4.cells.4.kana == "ボ"

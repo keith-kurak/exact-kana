@@ -1,0 +1,450 @@
+// Exact Kana: a gojūon table you type on. Tap kana to spell a word, hold one for its other
+// forms, save the word, then read your words and some common ones. app.ts answers the tables
+// and keeps the words.
+use speak, SpeechUtteranceInfo from "@exact/speech-synthesis"
+use openBrowser, BrowserResult from "@exact/in-app-browser"
+
+keyframes blink
+  50% opacity=0
+keyframes fadein
+  from opacity=0
+keyframes fadeout
+  to opacity=0
+keyframes up1
+  from translate="0% 100%"
+keyframes down1
+  from translate="0% -100%"
+keyframes up2
+  from translate="0% 200%"
+keyframes down2
+  from translate="0% -200%"
+keyframes up3
+  from translate="0% 300%"
+keyframes down3
+  from translate="0% -300%"
+keyframes right1
+  from translate="-100% 0%"
+keyframes left1
+  from translate="100% 0%"
+keyframes right2
+  from translate="-200% 0%"
+keyframes left2
+  from translate="200% 0%"
+keyframes right3
+  from translate="-300% 0%"
+keyframes left3
+  from translate="300% 0%"
+keyframes right4
+  from translate="-400% 0%"
+keyframes left4
+  from translate="400% 0%"
+
+routes nav
+  home "/"
+    words "/words"
+      word "/words/word/:id"
+      settings "/words/settings"
+
+shape Letter
+  kana: string
+  romaji: string
+
+// One dot of the grid: what it shows, and what a tap does (`kana` types it, `close` leaves
+// the forms board, `blank` is an empty place).
+shape Cell
+  key: string
+  kind: string
+  kana: string
+  romaji: string
+  caption: string
+  hasForms: bool
+  level: number
+  dx: number
+  dy: number
+  enter: string
+
+shape KanaRow
+  key: string
+  consonant: string
+  marks: string[]
+  dakuten: string[]
+  cells: Cell[]
+
+shape Word
+  id: string
+  letters: Letter[]
+  translation: string
+
+shape Group
+  key: string
+  title: string
+  day: string
+  words: Word[]
+
+shape Reply
+  ok: bool
+
+shape Export
+  text: string
+
+shape Time
+  epochAtZero: number
+  utcOffset: number
+
+fn tintOf(i: number): string = i == 1 ? "-exact-system-orange" : i == 2 ? "-exact-system-purple" : i == 3 ? "-exact-system-pink" : i == 4 ? "-exact-system-green" : "-exact-system-blue"
+// A dot slides back in with its level: a yōon first, the column of forms with the rest.
+fn isFolded(level: number, folding: string): bool = (level == 2 and folding != "") or (level == 1 and folding == "all")
+fn kanaOf(w: Word): string = w.letters.map(l => l.kana).join("")
+fn romajiOf(w: Word): string = w.letters.map(l => l.romaji).join("")
+
+component ExactKana
+  // Settings kept across launches.
+  state welcomed = false persist
+  state showLabels = true persist
+  state colorIndex = 0 persist
+  state kanaType = "katakana"
+  // The word being typed: its kana and each one's romaji.
+  state typedKana = []
+  state typedRomaji = []
+  // The kana a long press opened the forms board on; none shows the whole table.
+  state focus = ""
+  // Whole rows of room over and under the held dot, between the bars, when it was held.
+  // The form on that board whose yōon show across its row; none shows no yōon.
+  state expand = ""
+  // What is sliding back in after Close: "yoon", then "all", then nothing.
+  state folding = ""
+  state closing = false
+  state roomUp = 0
+  state roomDown = 0
+  state listKind = "mine"
+  state notice = ""
+
+  resource time = exactTime() as shape Time
+  resource table = kanaTable(kanaType, focus, expand, roomUp, roomDown) as shape KanaRow[] else empty()
+  resource mine = loadWords() as shape Group[] else empty()
+  resource common = commonWords() as shape Group[] else empty()
+  resource exported = exportText() as shape Export else empty()
+  mutation added as shape Reply refreshes mine, exported
+  mutation removed as shape Reply refreshes mine, exported
+  mutation cleared as shape Reply refreshes mine, exported then afterClear
+  mutation spoken as shape SpeechUtteranceInfo
+  mutation browser as shape BrowserResult
+
+  task fold when folding != "" key=folding
+    after(200, foldNext)
+
+  derive tint = tintOf(colorIndex)
+  derive typing = typedKana.length > 0
+  derive savedCount = sum(mine.map(g => g.words.length))
+  derive shownGroups = listKind == "mine" ? mine : common
+  derive allWords = mine.map(g => g.words).flat().concat(common.map(g => g.words).flat())
+
+  action begin
+    welcomed = true
+  action toggleLabels
+    showLabels = not showLabels
+  action nextColor
+    colorIndex = colorIndex >= 4 ? 0 : colorIndex + 1
+  action toggleKanaType
+    kanaType = kanaType == "katakana" ? "hiragana" : "katakana"
+    focus = ""
+    expand = ""
+    folding = ""
+  action typeKana(k: string, r: string)
+    typedKana = typedKana.concat([k])
+    typedRomaji = typedRomaji.concat([r])
+  // A dot's tap: a kana is typed (and a form picked closes the forms board); Close closes it.
+  action pressDot(kind: string, k: string, r: string)
+    if kind == "kana"
+      typedKana = typedKana.concat([k])
+      typedRomaji = typedRomaji.concat([r])
+      focus = ""
+      expand = ""
+      folding = ""
+      closing = false
+    else
+      closeForms()
+  // A long press on a kana that has other forms shows them in place of the table. They go
+  // where the screen has room, which depends on how far the table is scrolled. A long press
+  // on a form there shows its yōon across its row, or puts them away again.
+  action showForms(k: string, key: string, has: bool)
+    if has and focus == ""
+      let dot = frame(`dot-${key}`)
+      let bottom = frame("table").y + frame("table").height - (typing ? frame("keys").height : 0)
+      roomUp = max(0, floor((dot.y - frame("top-bar").y - frame("top-bar").height) / 66))
+      roomDown = max(0, floor((bottom - dot.y - dot.height) / 66))
+      focus = k
+      expand = ""
+      haptic("selection")
+    else if has and folding == ""
+      haptic("selection")
+      if expand == k
+        folding = "yoon"
+      else
+        expand = k
+  // Close: the yōon slide back into their form, then the forms into the Close dot.
+  action closeForms
+    if folding == ""
+      closing = true
+      folding = expand != "" ? "yoon" : "all"
+  // A slide back has ended: go on to the next, or to the table.
+  action foldNext
+    if folding == "yoon" and closing
+      expand = ""
+      folding = "all"
+    else if folding == "yoon"
+      expand = ""
+      folding = ""
+    else
+      focus = ""
+      expand = ""
+      folding = ""
+      closing = false
+  action backspace
+    typedKana = typedKana.slice(0, typedKana.length - 1)
+    typedRomaji = typedRomaji.slice(0, typedRomaji.length - 1)
+  action saveWord
+    if typing
+      send added = addWord(typedKana, typedRomaji, time.epochAtZero + performanceNow(), time.utcOffset, kanaType == "hiragana")
+      typedKana = []
+      typedRomaji = []
+      haptic("success")
+  action openWords
+    nav = push(nav, "/words")
+  action openSettings
+    nav = push(nav, "/words/settings")
+  action back
+    nav = back(nav)
+  action follow(url: string)
+    nav = go(nav, url)
+  action pickList(kind: string)
+    listKind = kind
+  action say(w: Word)
+    send spoken = speak(text=kanaOf(w), lang="ja-JP")
+  action translate(w: Word)
+    send browser = openBrowser(url=`https://translate.google.com/?sl=ja&tl=auto&op=translate&text=${encodeURIComponent(kanaOf(w))}`)
+  action copyWord(w: Word)
+    copyText(`${kanaOf(w)} (${romajiOf(w)})`)
+    nav = back(nav)
+  action deleteWord(id: string)
+    send removed = deleteWord(id)
+    nav = back(nav)
+  action copyAll
+    copyText(exported.text)
+    notice = "Copied!"
+    showModal("notice")
+  action exportAll
+    saveFile("export", text=exported.text, suggestedName="kanaexport.txt")
+  action askAgain
+    showModal("delete-really")
+  action deleteEverything
+    send cleared = deleteAll()
+  action afterClear
+    notice = "All words deleted!"
+    showModal("notice")
+
+  view
+    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow testId="app" width="100%" height="100%"
+      for e in stack(nav) key=e.id
+        if e.name == "home"
+          if welcomed
+            column navigationKey=`${e.id}` navigationBar="none" -exact-safe-area="top bottom" position="absolute" inset=0 display="flex" flex-direction="column"
+              head title="Kana"
+              // The top bar: the word being typed, or the toolbar.
+              // Glass over the table; it runs up under the status bar.
+              column id="top-bar" position="absolute" top=0 left=0 right=0 z-index=1 padding-top="var(--exact-safe-area-inset-top)" backgroundMaterial="glass"
+                column height=64 justify-content="center"
+                  if typing
+                    row height=64 box-sizing="border-box" justify-content="center" align-items="flex-end" padding="6px 12px" testId="typed"
+                      Reading(letters=typedKana.map((k, i) => Letter(kana=k, romaji=(match typedRomaji.at(i) { case some(r) => r, case none => "" }))), size=30)
+                      // Where the next kana goes.
+                      view width=26 height=2 margin="0 2px 24px 2px" background-color="-exact-label" animation="blink 1s step-end infinite" aria-hidden=true testId="cursor"
+                  else
+                    row min-height=64 box-sizing="border-box" align-items="center" gap=12 padding="6px 16px"
+                      button press=toggleLabels aria-label="Vowels and consonants" aria-pressed=showLabels testId="labels" appearance="none" background-color="transparent" border="none" padding=0
+                        text "aiueo" font-style="italic" font-size=26 color=(showLabels ? tint : "-exact-secondary-label")
+                      button press=nextColor aria-label="Change colour" testId="color" appearance="none" width=32 height=32 border-radius=16 border="2px solid" border-color="-exact-label" background-color=tint padding=0
+                      button press=toggleKanaType aria-label=(kanaType == "katakana" ? "Katakana. Switch to hiragana" : "Hiragana. Switch to katakana") testId="kana-type" appearance="none" background-color="transparent" border="none" padding=0
+                        column align-items="center" gap=3
+                          text "カタカナ" font-size=10 color=(kanaType == "katakana" ? tint : "-exact-secondary-label")
+                          view height=1 width=30 background-color="-exact-secondary-label"
+                          text "ひらがな" font-size=10 color=(kanaType == "hiragana" ? tint : "-exact-secondary-label")
+                      view flex=1
+                      view position="relative"
+                        button press=openWords aria-label=`My words, ${savedCount}` testId="show-words" appearance="none" background-color="transparent" border="2px solid" border-color="-exact-label" border-radius=5 padding="5px 10px"
+                          text "カナ" font-size=18 color="-exact-label"
+                        if savedCount > 0
+                          view position="absolute" right=-10 top=-10 min-width=26 height=26 box-sizing="border-box" padding="0 3px" border-radius=13 background-color=tint display="flex" align-items="center" justify-content="center"
+                            // exact-accept lower-colour-one-scheme
+                            text `${savedCount}` font-size=16 font-weight=700 color="#ffffff" testId="badge"
+                // The vowels over the columns.
+                if showLabels
+                  row padding="0 32px 6px 32px" testId="vowels"
+                    for v in ["a", "i", "u", "e", "o"] key=v
+                      text (focus == "" ? v : " ") flex=1 text-align="center" font-size=16 color="-exact-secondary-label"
+              scroll id="table" position="absolute" inset=0
+                column padding-top=(showLabels ? "calc(var(--exact-safe-area-inset-top) + 96px)" : "calc(var(--exact-safe-area-inset-top) + 68px)") padding-bottom="calc(var(--exact-safe-area-inset-bottom) + 96px)"
+                  for r in table key=r.key
+                    row align-items="center"
+                      text (showLabels ? r.consonant : "") width=32 text-align="center" font-size=16 color="-exact-secondary-label"
+                      // Five equal places, 66 high: a slide of 100% is one place across or one row.
+                      row flex=1
+                        for c in r.cells key=c.key
+                          view flex=1 height=66 display="flex" align-items="center" justify-content="center" position="relative" z-index=(c.kind == "close" ? 2 : c.level == 1 ? 1 : 0)
+                            animation=(c.enter == "" ? "none" : `${c.enter} 220ms ease-out both`)
+                            translate=(isFolded(c.level, folding) ? `${c.dx * 100}% ${c.dy * 100}%` : "0% 0%") opacity=(isFolded(c.level, folding) ? 0 : 1)
+                            transition="translate 200ms ease-in, opacity 200ms ease-in"
+                            if c.kind != "blank"
+                              button id=`dot-${c.key}` press=pressDot(c.kind, c.kana, c.romaji) contextmenu=showForms(c.kana, c.key, c.hasForms) aria-label=(c.kind == "close" ? "Close other forms" : `${c.kana}, ${c.romaji}`) testId=(c.kind == "close" ? "dot-close" : `kana-${c.romaji}`) appearance="none" width=50 height=50 border-radius=25 border="none" padding=0 background-color=(c.kind == "close" ? "-exact-system-red" : tint) display="flex" flex-direction="column" align-items="center" justify-content="center"
+                                // A table dot fades out fast when the forms open, and back in when they close.
+                                animation=(c.kind == "kana" and c.level == 0 ? "fadein 140ms ease-out both" : "none")
+                                -exact-exit-animation="fadeout 120ms ease-in both"
+                                if c.kind == "close"
+                                  // exact-accept lower-colour-one-scheme
+                                  image "symbol:close" color="#ffffff" width=24 height=24
+                                else
+                                  // exact-accept lower-colour-one-scheme
+                                  text c.kana font-size=(c.caption != "" and showLabels ? 20 : c.kana.length > 1 ? 22 : 30) line-height=1.1 color="#ffffff"
+                                  if c.caption != "" and showLabels
+                                    // exact-accept lower-colour-one-scheme
+                                    text c.caption font-size=10 line-height=1 color="#ffffff"
+                      column width=32 align-items="center" justify-content="center"
+                        for m, i in (showLabels ? r.marks : r.dakuten) key=`${i}`
+                          text m font-size=(showLabels ? 10 : 18) color="-exact-secondary-label"
+              // The keys, glass over the table, while a word is being typed.
+              if typing
+                row id="keys" position="absolute" bottom=0 left=0 right=0 z-index=1 align-items="center" justify-content="space-between" padding="12px 16px calc(12px + var(--exact-safe-area-inset-bottom)) 16px" backgroundMaterial="glass"
+                  button press=backspace aria-label="Delete" testId="key-back" buttonStyle="bordered"
+                    image "symbol:back"
+                  row gap=12
+                    button press=typeKana((kanaType == "katakana" ? "ッ" : "っ"), "") aria-label="Small tsu" testId="key-tsu" buttonStyle="bordered"
+                      text (kanaType == "katakana" ? "ッ" : "っ")
+                    button press=typeKana("ー", "") aria-label="Long vowel mark" testId="key-long" buttonStyle="bordered"
+                      text "ー"
+                    button press=typeKana(" ", " ") aria-label="Space" testId="key-space" buttonStyle="bordered" min-width=75
+                      text "␣"
+                  button press=saveWord aria-label="Save word" testId="key-save" buttonStyle="filled"
+                    image "symbol:add"
+          else
+            column navigationKey=`${e.id}` navigationBar="none" position="absolute" inset=0
+              head title="Welcome"
+              scroll flex=1 min-height=0
+                column min-height="100%" box-sizing="border-box" padding=24 gap=20 justify-content="center"
+                  text "Welcome to Exact Kana" role="heading" aria-level=1 font="-exact-large-title" text-align="center"
+                  text "Your companion to find foreign and loan words in Japanese." color="-exact-secondary-label" text-align="center"
+                  Tip(title="A gojūon reference", body="Every katakana and hiragana, by row and vowel.")
+                  Tip(title="Learn as you type", body="Tap any kana to start typing. Then tap + to save the word you just learned.")
+                  Tip(title="Hold down for other forms", body="Dakuten, handakuten and yōon forms open from a long press on the base kana.")
+                  Tip(title="Review your words", body="The カナ button opens the words you saved and some common phrases. Tap a word to hear it, translate it or copy it.")
+              button press=begin buttonStyle="filled" margin=24 testId="continue"
+                text "Continue"
+        if e.name == "words"
+          column navigationKey=`${e.id}` navigationScroll="word-list" position="absolute" inset=0 display="flex" flex-direction="column"
+            header display="flex" align-items="center" padding="8px 16px"
+              text "Words" role="heading" aria-level=2 flex=1
+              button press=openSettings aria-label="Settings" testId="open-settings"
+                image "symbol:settings"
+            row role="radiogroup" aria-label="Which words" margin="8px 16px"
+              button role="radio" aria-checked=(listKind == "mine") press=pickList("mine") testId="list-mine" flex=1
+                text "Mine"
+              button role="radio" aria-checked=(listKind == "common") press=pickList("common") testId="list-common" flex=1
+                text "Common"
+            list id="word-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              if listKind == "mine" and savedCount == 0 and not pending(mine)
+                section
+                  row
+                    text "Go back and add your first word!" flex=1 text-align="center" color="-exact-secondary-label" testId="no-words"
+              for g in shownGroups key=g.key
+                section
+                  header
+                    text (g.day == "" ? g.title : formatDate(g.day, time.utcOffset, "medium")) testId=`group-${g.key}`
+                  for w in g.words key=w.id
+                    link href=path("word", w.id) testId=`word-${w.id}`
+                      column flex=1 min-width=0 gap=4 padding="6px 0"
+                        Reading(letters=w.letters, size=26)
+                        if w.translation != ""
+                          text `“${w.translation}”` font-style="italic" color="-exact-secondary-label"
+                      image "symbol:ellipsis"
+        if e.name == "word"
+          column navigationKey=`${e.id}` navigationPresentation="modal" navigationDetent="medium" position="absolute" inset=0 display="flex" flex-direction="column"
+            header display="flex" align-items="center" padding="8px 16px"
+              button id="back" press=back aria-label="Close" testId="word-close"
+                image "symbol:close"
+              text "Word" role="heading"
+            for w in allWords.filter(x => x.id == e.params.id) key=w.id
+              column flex=1 min-height=0 align-items="center" justify-content="center" gap=16 padding=16
+                row justify-content="center" testId="word-reading"
+                  Reading(letters=w.letters, size=34)
+                if w.translation != ""
+                  text `“${w.translation}”` font-style="italic" color="-exact-secondary-label" testId="word-translation"
+                row gap=12 justify-content="center"
+                  button press=say(w) aria-label="Say it" testId="word-say" buttonStyle="bordered"
+                    image "symbol:speaker"
+                  button press=translate(w) aria-label="Translate" testId="word-translate" buttonStyle="bordered"
+                    image "symbol:translate"
+                  button press=copyWord(w) aria-label="Copy" testId="word-copy" buttonStyle="bordered"
+                    image "symbol:copy"
+                  if w.id.startsWith("m")
+                    button press=deleteWord(w.id) destructive=true aria-label="Delete" testId="word-delete" buttonStyle="bordered"
+                      image "symbol:delete"
+        if e.name == "settings"
+          column navigationKey=`${e.id}` navigationScroll="settings-list" position="absolute" inset=0 display="flex" flex-direction="column"
+            header display="flex" align-items="center" padding="8px 16px"
+              text "Settings" role="heading" aria-level=2
+            list id="settings-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              section
+                header
+                  text "Export words"
+                button press=copyAll testId="copy-all"
+                  text "Copy All to Clipboard"
+                button id="export" press=exportAll testId="export-all"
+                  text "Export All to Text File"
+                footer
+                  text "Save your learned words for posterity."
+              section
+                header
+                  text "Delete all words"
+                button destructive=true commandfor="delete-ask" command="show-modal" testId="delete-all"
+                  text "Delete Everything"
+                footer
+                  text "Restart with a blank slate. This cannot be undone!"
+      dialog id="delete-ask" role="alertdialog" aria-label="Really delete all words?"
+        text "This cannot be undone."
+        button press=askAgain destructive=true commandfor="delete-ask" command="close" testId="delete-yes"
+          text "Yes, Delete"
+        button commandfor="delete-ask" command="close" testId="delete-no"
+          text "No"
+      dialog id="delete-really" role="alertdialog" aria-label="Are you sure?"
+        button press=deleteEverything destructive=true commandfor="delete-really" command="close" testId="delete-yes-really"
+          text "Yes, Delete!!"
+        button commandfor="delete-really" command="close" testId="delete-no-really"
+          text "No"
+      dialog id="notice" role="alertdialog" aria-label="Exact Kana"
+        text notice testId="notice-text"
+        button commandfor="notice" command="close" testId="notice-ok"
+          text "OK"
+
+// A word as it is read: each kana over its romaji. A space is a gap.
+component Reading
+  props
+    letters: Letter[]
+    size: number
+  view
+    row flex-wrap="wrap" align-items="flex-end"
+      for l, i in letters key=`${i}`
+        if l.kana == " "
+          view width=24
+        else
+          column align-items="center" padding="0 2px"
+            text l.kana font-size=size
+            text l.romaji font-size=16 min-height=20
+
+// One line of the welcome.
+component Tip
+  props
+    title: string
+    body: string
+  view
+    column gap=4
+      text title font-weight=600
+      text body color="-exact-secondary-label"
