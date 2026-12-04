@@ -211,6 +211,12 @@ test "the game: Start, a countdown, a match scores, a miss stays, and the minute
   clock data
   expect tree has "game-start"
   expect tree missing "kana-ka"
+  expect tree missing "game-score"
+  expect state table.2.cells.0.kind == "left"
+  clock +950
+  clock data
+  expect state demoStep == 2
+  expect state table.0.cells.4.kind == "start"
   expect text "hud-time" == "1:00"
   expect text "hud-best" == "0"
   tap "game-start"
@@ -251,6 +257,10 @@ test "the game: Start, a countdown, a match scores, a miss stays, and the minute
   expect text "game-score" == "1"
   expect tree has "game-again"
   expect tree missing "game-l-yu"
+  expect state table.2.cells.0.kind == "left"
+  expect state demoOn == false
+  clock +2000
+  expect state demoStep == 0
   reload
   expect state bestKatakana == 1
 
@@ -273,6 +283,7 @@ test "the game keeps a top score for each script, and Leave asks first"
   expect state kanaType == "hiragana"
   expect state game == "ready"
   expect text "hud-best" == "0"
+  expect state demoOn == true
   tap "game-start"
   clock +3100
   clock data
