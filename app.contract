@@ -102,7 +102,7 @@ fn tintOf(i: number): string = i == 5 ? "-exact-system-indigo" : i == 1 ? "-exac
 // A dot slides back in with its level: a yōon first, the column of forms with the rest.
 fn isFolded(level: number, folding: string): bool = (level == 2 and folding != "") or (level == 1 and folding == "all")
 // A game dot's colour: a picked pair is green when it matches and red when it does not.
-fn gameColor(kind: string, lit: bool, flash: string): string = kind == "start" or kind == "again" ? "-exact-system-green" : kind == "count" or kind == "score" ? "-exact-system-gray" : lit and (flash == "good" or flash == "fade") ? "-exact-system-green" : lit and flash == "bad" ? "-exact-system-red" : "-exact-system-blue"
+fn gameColor(kind: string, lit: bool, flash: string): string = kind == "start" or kind == "again" ? "-exact-system-green" : kind == "count" or kind == "score" ? "-exact-system-gray" : lit and (flash == "good" or flash == "fade") ? "-exact-system-green" : lit and flash == "bad" ? "-exact-system-red" : lit ? "light-dark(#0050b8, #63b0ff)" : "-exact-system-blue"
 fn gameTestId(kind: string, romaji: string): string = kind == "left" ? `game-l-${romaji}` : kind == "right" ? `game-r-${romaji}` : `game-${kind}`
 fn gameLabel(kind: string, text: string): string = kind == "start" ? "Start" : kind == "again" ? "Play again" : kind == "count" ? `Starts in ${text}` : kind == "score" ? `Score ${text}` : text
 fn clockOf(s: number): string = `${floor(s / 60)}:${s % 60 < 10 ? "0" : ""}${s % 60}`
@@ -426,7 +426,7 @@ component ExactKana
                             text "ひらがな" font-size=10 color=(kanaType == "hiragana" ? tint : "-exact-secondary-label")
                         button press=openGame aria-label="Matching game" testId="play-game" appearance="none" background-color="transparent" border="none" padding=0
                           // exact-accept lower-symbol-platform
-                          image "symbol:sf/gamecontroller.fill" width=34 height=28 object-fit="contain" color=tint
+                          image "symbol:sf/gamecontroller" width=34 height=28 object-fit="contain" color=tint
                         view flex=1
                         view position="relative"
                           button press=openWords aria-label=`My words, ${savedCount}` testId="show-words" appearance="none" background-color="transparent" border="2px solid" border-color="-exact-label" border-radius=5 padding="5px 10px"

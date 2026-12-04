@@ -276,7 +276,7 @@ test "the game keeps a top score for each script, and Leave asks first"
   tap "game-start"
   clock +3100
   clock data
-  expect state table.0.cells.1.kind == "left"
+  expect state table.2.cells.0.kind == "left"
   expect disabled "kana-type"
   tap "game-exit"
   clock settle

@@ -103,8 +103,8 @@ function formsBoard(data: KanaData, focus: string, expand: string, roomUp: numbe
 
 // ---- The matching game, on the same board of dots ----
 // A game is its seed and the kana matched so far, in order: the board is replayed from them,
-// so the same seed and matches show the same board. Five kana are in column 1 and five
-// romaji in column 3. Three of each have a partner on the other side; the others wait for
+// so the same seed and matches show the same board. Five kana are in the first column and five
+// romaji in the last. Three of each have a partner on the other side; the others wait for
 // one that comes later.
 type Pair = { kana: string; romaji: string };
 const rand = (seed: number) => () => {
@@ -156,25 +156,27 @@ function gameSides(data: KanaData, seed: number, matched: string[]): { left: Pai
   return { left, right };
 }
 
-// The game's board: five rows. `ready` shows Start, `count` the countdown, `play` the two
+// The game's board. `ready` shows Start, `count` the countdown, `play` the two
 // columns with the score between them, `over` the score and Play Again.
 function gameBoard(data: KanaData, view: string): KanaRow[] {
   const [mode, seed, matched, count, score] = view.split('|');
   const sides = mode === 'play' ? gameSides(data, Number(seed), matched === '' ? [] : matched.split(',')) : undefined;
   const info = (kind: string, text: string): Dot => ({ key: `${kind}-${text}`, kind, kana: text, romaji: '', caption: '', hasForms: false, ...still });
-  return [0, 1, 2, 3, 4].map((row) => {
+  // Seven rows: the score in the first, then a free row, then the five rows of the field.
+  return [0, 1, 2, 3, 4, 5, 6].map((row) => {
     const cells = [0, 1, 2, 3, 4].map((c) => blank(`g${row}-${c}`));
-    if (sides) {
-      const { kana, romaji } = sides.left[row];
-      cells[1] = { ...info('left', kana), key: `left-${kana}`, romaji };
-      cells[3] = { ...info('right', sides.right[row]), romaji: sides.right[row] };
+    if (sides && row >= 2) {
+      const { kana, romaji } = sides.left[row - 2];
+      cells[0] = { ...info('left', kana), key: `left-${kana}`, romaji };
+      cells[4] = { ...info('right', sides.right[row - 2]), romaji: sides.right[row - 2] };
     }
-    if (row === 2) {
+    if (row === 0 && (mode === 'play' || mode === 'over')) cells[2] = { ...info('score', score), key: 'score' };
+    if (row === 4) {
       if (mode === 'ready') cells[2] = info('start', '');
-      if (mode === 'count') cells[2] = info('count', count);
-      if (mode === 'play' || mode === 'over') cells[2] = { ...info('score', score), key: 'score' };
+      // One key for 3, 2 and 1, so the dot stays and only its number changes.
+      if (mode === 'count') cells[2] = { ...info('count', count), key: 'count' };
+      if (mode === 'over') cells[2] = info('again', '');
     }
-    if (row === 3 && mode === 'over') cells[2] = info('again', '');
     return { key: `g${row}`, consonant: '', marks: [], dakuten: [], cells };
   });
 }
