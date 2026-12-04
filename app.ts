@@ -24,7 +24,8 @@ const sets: Record<string, KanaData> = { katakana, hiragana };
 const DAKUTEN = ['゛', '゜'];
 
 // The grid is a board of dots. A dot says what it shows and what a tap does:
-// `kana` types its kana, `close` leaves the forms board, `blank` is an empty place.
+// `kana` types its kana, `close` leaves the forms board, `blank` is an empty place. The game
+// has its own kinds: `left`, `right`, `start`, `count`, `score`, `again`.
 type Dot = KanaRow['cells'][number];
 // A dot that slides out says where it comes from: `dx`, `dy` are whole places back to the
 // dot it leaves (right and down are positive), `enter` the keyframes for that slide, and
@@ -100,6 +101,84 @@ function formsBoard(data: KanaData, focus: string, expand: string, roomUp: numbe
   });
 }
 
+// ---- The matching game, on the same board of dots ----
+// A game is its seed and the kana matched so far, in order: the board is replayed from them,
+// so the same seed and matches show the same board. Five kana are in column 1 and five
+// romaji in column 3. Three of each have a partner on the other side; the others wait for
+// one that comes later.
+type Pair = { kana: string; romaji: string };
+const rand = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const poolOf = (data: KanaData): Pair[] => data.tableRows.flatMap((row) =>
+  [...data.kanaTable[row]].filter((kana) => kana !== ' ').map((kana) => ({ kana, romaji: data.kanaToRomaji[kana] })));
+
+function gameSides(data: KanaData, seed: number, matched: string[]): { left: Pair[]; right: string[] } {
+  const pool = poolOf(data), next = rand(seed);
+  const pick = <T,>(from: T[]): T => from[Math.floor(next() * from.length)];
+  const left: Pair[] = [];
+  while (left.length < 5) { const p = pick(pool); if (!left.includes(p)) left.push(p); }
+  // The first three kana have their romaji there; two romaji belong to kana not shown.
+  const right = left.slice(0, 3).map((p) => p.romaji);
+  while (right.length < 5) { const p = pick(pool); if (!left.includes(p) && !right.includes(p.romaji)) right.push(p.romaji); }
+  for (let i = right.length - 1; i > 0; i--) { const j = Math.floor(next() * (i + 1)); [right[i], right[j]] = [right[j], right[i]]; }
+  for (const kana of matched) {
+    const i = left.findIndex((p) => p.kana === kana);
+    if (i < 0) continue;
+    const gone = left[i], j = right.indexOf(gone.romaji);
+    if (j < 0) continue;
+    const restLeft = left.filter((_, k) => k !== i), restRight = right.filter((_, k) => k !== j);
+    const pairs = restLeft.filter((p) => restRight.includes(p.romaji)).length;
+    // A new item is a partner for one that waits, or one more that has to wait. Three pairs
+    // stay on the board: under two, both new items are partners; at two, one of them is.
+    const fresh = () => {
+      for (;;) {
+        const p = pick(pool);
+        if (p !== gone && !restLeft.includes(p) && !restRight.includes(p.romaji)) return p;
+      }
+    };
+    const both = pairs < 2, one = pairs === 2, leftPairs = both || (one && next() < 0.5), rightPairs = both || (one && !leftPairs);
+    const waitingRight = restRight.filter((r) => !restLeft.some((p) => p.romaji === r));
+    const waitingLeft = restLeft.filter((p) => !restRight.includes(p.romaji));
+    const wanted = leftPairs && waitingRight.length > 0 ? pick(waitingRight) : '';
+    const newLeft = pool.find((p) => p.romaji === wanted) ?? fresh();
+    let newRight = rightPairs && waitingLeft.length > 0 ? pick(waitingLeft).romaji : '';
+    while (newRight === '') {
+      const p = fresh();
+      if (p !== newLeft) newRight = p.romaji;
+    }
+    left[i] = newLeft;
+    right[j] = newRight;
+  }
+  return { left, right };
+}
+
+// The game's board: five rows. `ready` shows Start, `count` the countdown, `play` the two
+// columns with the score between them, `over` the score and Play Again.
+function gameBoard(data: KanaData, view: string): KanaRow[] {
+  const [mode, seed, matched, count, score] = view.split('|');
+  const sides = mode === 'play' ? gameSides(data, Number(seed), matched === '' ? [] : matched.split(',')) : undefined;
+  const info = (kind: string, text: string): Dot => ({ key: `${kind}-${text}`, kind, kana: text, romaji: '', caption: '', hasForms: false, ...still });
+  return [0, 1, 2, 3, 4].map((row) => {
+    const cells = [0, 1, 2, 3, 4].map((c) => blank(`g${row}-${c}`));
+    if (sides) {
+      const { kana, romaji } = sides.left[row];
+      cells[1] = { ...info('left', kana), key: `left-${kana}`, romaji };
+      cells[3] = { ...info('right', sides.right[row]), romaji: sides.right[row] };
+    }
+    if (row === 2) {
+      if (mode === 'ready') cells[2] = info('start', '');
+      if (mode === 'count') cells[2] = info('count', count);
+      if (mode === 'play' || mode === 'over') cells[2] = { ...info('score', score), key: 'score' };
+    }
+    if (row === 3 && mode === 'over') cells[2] = info('again', '');
+    return { key: `g${row}`, consonant: '', marks: [], dakuten: [], cells };
+  });
+}
+
 const romajiOf = (kana: string): string =>
   kana === ' ' ? ' ' : kana === 'ー' || kana === 'ッ' ? kana : katakana.kanaToRomaji[kana as keyof typeof katakana.kanaToRomaji]
     ?? hiragana.kanaToRomaji[kana as keyof typeof hiragana.kanaToRomaji] ?? '';
@@ -127,7 +206,9 @@ const save = async (storage: Storage, words: Saved[]) => {
 const dayOf = (word: Saved): string => new Date(word.at + word.offset * 60000).toISOString().slice(0, 10);
 
 const sources: Sources = {
-  kanaTable: ([kind, focus, expand, roomUp, roomDown]) => formsBoard(sets[kind] ?? katakana, focus, expand, roomUp, roomDown),
+  kanaTable: ([kind, focus, expand, roomUp, roomDown, game]) => game !== ''
+    ? gameBoard(sets[kind] ?? katakana, game)
+    : formsBoard(sets[kind] ?? katakana, focus, expand, roomUp, roomDown),
   commonWords: () => commonGroups,
   // Newest day first, and the newest word first in each day.
   loadWords: async (_args, _store, storage) => {

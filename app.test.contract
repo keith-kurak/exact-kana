@@ -1,3 +1,5 @@
+seed 2
+
 test "the welcome shows until Continue, then never again"
   expect tree missing "show-words"
   tap "continue"
@@ -201,3 +203,91 @@ test "the forms go under a kana held at the top of a scrolled table, over one wi
   clock settle
   expect state roomUp >= 2
   expect state table.4.cells.4.kana == "ボ"
+
+test "the game: Start, a countdown, a match scores, a miss stays, and the minute ends"
+  tap "continue"
+  clock data
+  tap "play-game"
+  clock data
+  expect tree has "game-start"
+  expect tree missing "kana-ka"
+  expect text "hud-time" == "1:00"
+  expect text "hud-best" == "0"
+  tap "game-start"
+  clock data
+  expect state game == "count"
+  expect text "game-count" == "3"
+  clock +3100
+  clock data
+  expect state game == "play"
+  expect tree has "game-l-mo"
+  expect tree has "game-r-mo"
+  expect tree missing "game-r-e"
+  tap "game-l-mo"
+  expect state selL == "モ"
+  tap "game-r-mo"
+  expect state flash == "good"
+  expect state score == 1
+  clock +500
+  clock data
+  expect state matched == ["モ"]
+  expect tree missing "game-l-mo"
+  expect tree missing "game-r-mo"
+  expect text "game-score" == "1"
+  tap "game-l-e"
+  tap "game-r-ku"
+  expect state flash == "bad"
+  clock +400
+  expect state flash == ""
+  expect state selL == ""
+  expect state score == 1
+  expect tree has "game-l-e"
+  expect tree has "game-r-ku"
+  clock +60000
+  clock data
+  expect state game == "over"
+  expect text "hud-time" == "0:00"
+  expect text "hud-best" == "1"
+  expect text "game-score" == "1"
+  expect tree has "game-again"
+  expect tree missing "game-l-e"
+  reload
+  expect state bestKatakana == 1
+
+test "the game keeps a top score for each script, and Leave asks first"
+  tap "continue"
+  clock data
+  tap "play-game"
+  clock data
+  tap "game-start"
+  clock +3100
+  clock data
+  tap "game-l-ni"
+  tap "game-r-ni"
+  clock +500
+  clock +60000
+  clock data
+  expect text "hud-best" == "1"
+  tap "kana-type"
+  clock data
+  expect state kanaType == "hiragana"
+  expect state game == "ready"
+  expect text "hud-best" == "0"
+  tap "game-start"
+  clock +3100
+  clock data
+  expect state table.0.cells.1.kind == "left"
+  expect disabled "kana-type"
+  tap "game-exit"
+  clock settle
+  expect state paused == true
+  tap "quit-no"
+  clock settle
+  expect state game == "play"
+  tap "game-exit"
+  clock settle
+  tap "quit-yes"
+  clock data
+  clock settle
+  expect state game == ""
+  expect tree has "kana-ka"

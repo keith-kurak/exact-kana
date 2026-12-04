@@ -90,6 +90,7 @@ shape Export
 shape Time
   epochAtZero: number
   utcOffset: number
+  seed: number
 
 // Colour 5 is the rainbow: a hue a row, down the table.
 fn rainbowOf(row: number): string = row == 0 ? "-exact-system-red" : row == 1 ? "-exact-system-orange" : row == 2 ? "-exact-system-yellow" : row == 3 ? "-exact-system-green" : row == 4 ? "-exact-system-mint" : row == 5 ? "-exact-system-teal" : row == 6 ? "-exact-system-cyan" : row == 7 ? "-exact-system-blue" : row == 8 ? "-exact-system-indigo" : row == 9 ? "-exact-system-purple" : "-exact-system-pink"
@@ -100,6 +101,11 @@ fn rowShade(color: number, row: number): string = `linear-gradient(rgba(0,0,0,${
 fn tintOf(i: number): string = i == 5 ? "-exact-system-indigo" : i == 1 ? "-exact-system-orange" : i == 2 ? "-exact-system-purple" : i == 3 ? "-exact-system-pink" : i == 4 ? "-exact-system-green" : "-exact-system-blue"
 // A dot slides back in with its level: a yōon first, the column of forms with the rest.
 fn isFolded(level: number, folding: string): bool = (level == 2 and folding != "") or (level == 1 and folding == "all")
+// A game dot's colour: a picked pair is green when it matches and red when it does not.
+fn gameColor(kind: string, lit: bool, flash: string): string = kind == "start" or kind == "again" ? "-exact-system-green" : kind == "count" or kind == "score" ? "-exact-system-gray" : lit and (flash == "good" or flash == "fade") ? "-exact-system-green" : lit and flash == "bad" ? "-exact-system-red" : "-exact-system-blue"
+fn gameTestId(kind: string, romaji: string): string = kind == "left" ? `game-l-${romaji}` : kind == "right" ? `game-r-${romaji}` : `game-${kind}`
+fn gameLabel(kind: string, text: string): string = kind == "start" ? "Start" : kind == "again" ? "Play again" : kind == "count" ? `Starts in ${text}` : kind == "score" ? `Score ${text}` : text
+fn clockOf(s: number): string = `${floor(s / 60)}:${s % 60 < 10 ? "0" : ""}${s % 60}`
 fn kanaOf(w: Word): string = w.letters.map(l => l.kana).join("")
 fn romajiOf(w: Word): string = w.letters.map(l => l.romaji).join("")
 
@@ -123,10 +129,30 @@ component ExactKana
   state roomUp = 0
   state roomDown = 0
   state listKind = "mine"
+  // The matching game: none, "ready", "count", "play" or "over".
+  state game = ""
+  state plays = 0
+  state count = 3
+  state timeLeft = 60
+  state score = 0
+  // The kana matched this game, in order: with the seed they say what the board shows.
+  state matched = []
+  // The picked kana (and its romaji) and the picked romaji; none is "".
+  state selL = ""
+  state selLR = ""
+  state selR = ""
+  // What the picked pair is showing: "good", then "fade", or "bad".
+  state flash = ""
+  // The last matched pair, hidden until the board that replaces it arrives.
+  state goneL = ""
+  state goneR = ""
+  state paused = false
+  state bestKatakana = 0 persist
+  state bestHiragana = 0 persist
   state notice = ""
 
   resource time = exactTime() as shape Time
-  resource table = kanaTable(kanaType, focus, expand, roomUp, roomDown) as shape KanaRow[] else empty()
+  resource table = kanaTable(kanaType, focus, expand, roomUp, roomDown, gameView) as shape KanaRow[] else empty()
   resource mine = loadWords() as shape Group[] else empty()
   resource common = commonWords() as shape Group[] else empty()
   resource exported = exportText() as shape Export else empty()
@@ -139,7 +165,21 @@ component ExactKana
   task fold when folding != "" key=folding
     after(200, foldNext)
 
+  task countDown when game == "count" and not paused
+    every(1000, countNext)
+  task gameClock when game == "play" and not paused
+    every(1000, tick)
+  task flashing when flash == "good" or flash == "bad" key=flash
+    after(280, flashNext)
+  task fading when flash == "fade"
+    after(150, flashNext)
+
   derive tint = tintOf(colorIndex)
+  // The game is blue whatever the colour setting: green and red say match and no match.
+  derive shade = game != "" ? 0 : colorIndex
+  derive gameView = game == "" ? "" : `${game}|${time.seed + plays}|${matched.join(",")}|${count}|${score}`
+  derive best = kanaType == "katakana" ? bestKatakana : bestHiragana
+  derive running = game == "count" or game == "play"
   derive typing = typedKana.length > 0
   derive savedCount = sum(mine.map(g => g.words.length))
   derive shownGroups = listKind == "mine" ? mine : common
@@ -152,10 +192,97 @@ component ExactKana
   action nextColor
     colorIndex = colorIndex >= 5 ? 0 : colorIndex + 1
   action toggleKanaType
-    kanaType = kanaType == "katakana" ? "hiragana" : "katakana"
+    if not running
+      kanaType = kanaType == "katakana" ? "hiragana" : "katakana"
+      focus = ""
+      expand = ""
+      folding = ""
+      if game != ""
+        game = "ready"
+  // The game: the controller opens it on Start; Start counts 3, 2, 1, then a minute of play.
+  action openGame
+    game = "ready"
     focus = ""
     expand = ""
     folding = ""
+    closing = false
+  action startGame
+    plays = plays + 1
+    matched = []
+    score = 0
+    count = 3
+    timeLeft = 60
+    selL = ""
+    selR = ""
+    flash = ""
+    goneL = ""
+    goneR = ""
+    paused = false
+    game = "count"
+  action countNext
+    if count <= 1
+      game = "play"
+    else
+      count = count - 1
+  action tick
+    if timeLeft <= 1
+      timeLeft = 0
+      game = "over"
+      selL = ""
+      selR = ""
+      flash = ""
+      if kanaType == "katakana" and score > bestKatakana
+        bestKatakana = score
+      if kanaType == "hiragana" and score > bestHiragana
+        bestHiragana = score
+      haptic("warning")
+    else
+      timeLeft = timeLeft - 1
+  // A tap on a kana or a romaji picks it; one of each is a try.
+  action pick(kind: string, k: string, r: string)
+    if game == "play" and flash == "" and not paused
+      let l = kind == "left" ? (selL == k ? "" : k) : selL
+      let lr = kind == "left" ? r : selLR
+      let rr = kind == "right" ? (selR == r ? "" : r) : selR
+      selL = l
+      selLR = lr
+      selR = rr
+      if l != "" and rr != ""
+        if lr == rr
+          flash = "good"
+          score = score + 1
+          haptic("success")
+        else
+          flash = "bad"
+          haptic("error")
+      else
+        haptic("selection")
+  // A match shows green, fades, then leaves the board; a miss shows red, then is let go.
+  action flashNext
+    if flash == "good"
+      goneL = selL
+      goneR = selR
+      flash = "fade"
+    else
+      if flash == "fade"
+        matched = matched.concat([selL])
+      selL = ""
+      selR = ""
+      flash = ""
+  action askQuit
+    if running
+      paused = true
+      showModal("quit-ask")
+    else
+      game = ""
+  action resume
+    paused = false
+  action quitGame
+    paused = false
+    game = ""
+    selL = ""
+    selR = ""
+    flash = ""
   action typeKana(k: string, r: string)
     typedKana = typedKana.concat([k])
     typedRomaji = typedRomaji.concat([r])
@@ -168,13 +295,17 @@ component ExactKana
       expand = ""
       folding = ""
       closing = false
-    else
+    else if kind == "close"
       closeForms()
+    else if kind == "start" or kind == "again"
+      startGame()
+    else
+      pick(kind, k, r)
   // A long press on a kana that has other forms shows them in place of the table. They go
   // where the screen has room, which depends on how far the table is scrolled. A long press
   // on a form there shows its yōon across its row, or puts them away again.
   action showForms(k: string, key: string, has: bool)
-    if has and focus == ""
+    if has and focus == "" and game == ""
       let dot = frame(`dot-${key}`)
       let bottom = frame("table").y + frame("table").height - (typing ? frame("keys").height : 0)
       roomUp = max(0, floor((dot.y - frame("top-bar").y - frame("top-bar").height) / 66))
@@ -260,34 +391,55 @@ component ExactKana
               // Glass over the table; it runs up under the status bar.
               column id="top-bar" position="absolute" top=0 left=0 right=0 z-index=1 padding-top="var(--exact-safe-area-inset-top)" backgroundMaterial="glass"
                 column height=64 justify-content="center"
-                  if typing
-                    row height=64 box-sizing="border-box" justify-content="center" align-items="flex-end" padding="6px 12px" testId="typed"
-                      Reading(letters=typedKana.map((k, i) => Letter(kana=k, romaji=(match typedRomaji.at(i) { case some(r) => r, case none => "" }))), size=30)
-                      // Where the next kana goes.
-                      view width=26 height=2 margin="0 2px 24px 2px" background-color="-exact-label" animation="blink 1s step-end infinite" aria-hidden=true testId="cursor"
-                  else
-                    row min-height=64 box-sizing="border-box" align-items="center" gap=12 padding="6px 16px"
-                      button press=toggleLabels aria-label="Vowels and consonants" aria-pressed=showLabels testId="labels" appearance="none" background-color="transparent" border="none" padding=0
-                        text "aiueo" font-style="italic" font-size=26 color=(showLabels ? tint : "-exact-secondary-label")
-                      button press=nextColor aria-label="Change colour" testId="color" appearance="none" width=32 height=32 border-radius=16 border="2px solid" border-color="-exact-label" background-color=tint background-image=(colorIndex == 5 ? "conic-gradient(#ff3b30, #ff9500, #ffcc00, #34c759, #00c7be, #007aff, #af52de, #ff2d55, #ff3b30)" : "none") padding=0
-                      button press=toggleKanaType aria-label=(kanaType == "katakana" ? "Katakana. Switch to hiragana" : "Hiragana. Switch to katakana") testId="kana-type" appearance="none" background-color="transparent" border="none" padding=0
-                        column align-items="center" gap=3
-                          text "カタカナ" font-size=10 color=(kanaType == "katakana" ? tint : "-exact-secondary-label")
-                          view height=1 width=30 background-color="-exact-secondary-label"
-                          text "ひらがな" font-size=10 color=(kanaType == "hiragana" ? tint : "-exact-secondary-label")
+                  if game != ""
+                    // The game's HUD: the time left, the script, the top score, and the way out.
+                    row min-height=64 box-sizing="border-box" align-items="center" gap=14 padding="6px 16px"
+                      image "symbol:timer" width=20 height=20 color="-exact-secondary-label" aria-hidden=true
+                      text clockOf(timeLeft) font-size=26 font-weight=600 font-variant-numeric="tabular-nums" color=(game == "play" and timeLeft <= 10 ? "-exact-system-red" : "-exact-label") aria-label=`Time left ${clockOf(timeLeft)}` testId="hud-time"
                       view flex=1
-                      view position="relative"
-                        button press=openWords aria-label=`My words, ${savedCount}` testId="show-words" appearance="none" background-color="transparent" border="2px solid" border-color="-exact-label" border-radius=5 padding="5px 10px"
-                          text "カナ" font-size=18 color="-exact-label"
-                        if savedCount > 0
-                          view position="absolute" right=-10 top=-10 min-width=26 height=26 box-sizing="border-box" padding="0 3px" border-radius=13 background-color=tint display="flex" align-items="center" justify-content="center"
-                            // exact-accept lower-colour-one-scheme
-                            text `${savedCount}` font-size=16 font-weight=700 color="#ffffff" testId="badge"
+                      button press=toggleKanaType disabled=running opacity=(running ? 0.4 : 1) aria-label=(kanaType == "katakana" ? "Katakana. Switch to hiragana" : "Hiragana. Switch to katakana") testId="kana-type" appearance="none" background-color="transparent" border="none" padding=0
+                        column align-items="center" gap=3
+                          text "カタカナ" font-size=10 color=(kanaType == "katakana" ? "-exact-system-blue" : "-exact-secondary-label")
+                          view height=1 width=30 background-color="-exact-secondary-label"
+                          text "ひらがな" font-size=10 color=(kanaType == "hiragana" ? "-exact-system-blue" : "-exact-secondary-label")
+                      view flex=1
+                      column align-items="center"
+                        text "TOP" font-size=10 color="-exact-secondary-label"
+                        text `${best}` font-size=20 font-weight=600 font-variant-numeric="tabular-nums" aria-label=`Top score ${best}` testId="hud-best"
+                      button press=askQuit aria-label="Leave the game" testId="game-exit" buttonStyle="bordered"
+                        image "symbol:close"
+                  else
+                    if typing
+                      row height=64 box-sizing="border-box" justify-content="center" align-items="flex-end" padding="6px 12px" testId="typed"
+                        Reading(letters=typedKana.map((k, i) => Letter(kana=k, romaji=(match typedRomaji.at(i) { case some(r) => r, case none => "" }))), size=30)
+                        // Where the next kana goes.
+                        view width=26 height=2 margin="0 2px 24px 2px" background-color="-exact-label" animation="blink 1s step-end infinite" aria-hidden=true testId="cursor"
+                    else
+                      row min-height=64 box-sizing="border-box" align-items="center" gap=12 padding="6px 16px"
+                        button press=toggleLabels aria-label="Vowels and consonants" aria-pressed=showLabels testId="labels" appearance="none" background-color="transparent" border="none" padding=0
+                          text "aiueo" font-style="italic" font-size=26 color=(showLabels ? tint : "-exact-secondary-label")
+                        button press=nextColor aria-label="Change colour" testId="color" appearance="none" width=32 height=32 border-radius=16 border="2px solid" border-color="-exact-label" background-color=tint background-image=(colorIndex == 5 ? "conic-gradient(#ff3b30, #ff9500, #ffcc00, #34c759, #00c7be, #007aff, #af52de, #ff2d55, #ff3b30)" : "none") padding=0
+                        button press=toggleKanaType aria-label=(kanaType == "katakana" ? "Katakana. Switch to hiragana" : "Hiragana. Switch to katakana") testId="kana-type" appearance="none" background-color="transparent" border="none" padding=0
+                          column align-items="center" gap=3
+                            text "カタカナ" font-size=10 color=(kanaType == "katakana" ? tint : "-exact-secondary-label")
+                            view height=1 width=30 background-color="-exact-secondary-label"
+                            text "ひらがな" font-size=10 color=(kanaType == "hiragana" ? tint : "-exact-secondary-label")
+                        button press=openGame aria-label="Matching game" testId="play-game" appearance="none" background-color="transparent" border="none" padding=0
+                          // exact-accept lower-symbol-platform
+                          image "symbol:sf/gamecontroller.fill" width=34 height=28 object-fit="contain" color=tint
+                        view flex=1
+                        view position="relative"
+                          button press=openWords aria-label=`My words, ${savedCount}` testId="show-words" appearance="none" background-color="transparent" border="2px solid" border-color="-exact-label" border-radius=5 padding="5px 10px"
+                            text "カナ" font-size=18 color="-exact-label"
+                          if savedCount > 0
+                            view position="absolute" right=-10 top=-10 min-width=26 height=26 box-sizing="border-box" padding="0 3px" border-radius=13 background-color=tint display="flex" align-items="center" justify-content="center"
+                              // exact-accept lower-colour-one-scheme
+                              text `${savedCount}` font-size=16 font-weight=700 color="#ffffff" testId="badge"
                 // The vowels over the columns.
                 if showLabels
                   row padding="0 32px 6px 32px" testId="vowels"
                     for v in ["a", "i", "u", "e", "o"] key=v
-                      text (focus == "" ? v : " ") flex=1 text-align="center" font-size=16 color="-exact-secondary-label"
+                      text (focus == "" and game == "" ? v : " ") flex=1 text-align="center" font-size=16 color="-exact-secondary-label"
               scroll id="table" position="absolute" inset=0
                 column padding-top=(showLabels ? "calc(var(--exact-safe-area-inset-top) + 96px)" : "calc(var(--exact-safe-area-inset-top) + 68px)") padding-bottom="calc(var(--exact-safe-area-inset-bottom) + 96px)"
                   for r, ri in table key=r.key
@@ -298,24 +450,31 @@ component ExactKana
                         for c in r.cells key=c.key
                           view flex=1 height=66 display="flex" align-items="center" justify-content="center" position="relative" z-index=(c.kind == "close" ? 2 : c.level == 1 ? 1 : 0)
                             animation=(c.enter == "" ? "none" : `${c.enter} 220ms ease-out both`)
-                            translate=(isFolded(c.level, folding) ? `${c.dx * 100}% ${c.dy * 100}%` : "0% 0%") opacity=(isFolded(c.level, folding) ? 0 : 1)
+                            translate=(isFolded(c.level, folding) ? `${c.dx * 100}% ${c.dy * 100}%` : "0% 0%") opacity=(isFolded(c.level, folding) or (c.kind == "left" and c.kana == goneL) or (c.kind == "right" and c.romaji == goneR) ? 0 : 1)
                             transition="translate 200ms ease-in, opacity 200ms ease-in"
                             // A ring round a dot says a long press does something there.
-                            if c.hasForms
-                              view position="absolute" left="calc(50% - 29px)" top=4 width=58 height=58 box-sizing="border-box" border-radius=29 border="2px solid" border-color=rowColor(colorIndex, ri) pointer-events="none" aria-hidden=true
+                            // In the game the ring says the dot is picked.
+                            if c.hasForms or (c.kind == "left" and c.kana == selL) or (c.kind == "right" and c.romaji == selR)
+                              view position="absolute" left="calc(50% - 29px)" top=4 width=58 height=58 box-sizing="border-box" border-radius=29 border="2px solid" border-color=(game != "" ? gameColor(c.kind, true, flash) : rowColor(colorIndex, ri)) pointer-events="none" aria-hidden=true
                                 animation=(c.level == 0 ? "fadein 140ms ease-out both" : "none")
                                 -exact-exit-animation="fadeout 120ms ease-in both"
                             if c.kind != "blank"
-                              button id=`dot-${c.key}` press=pressDot(c.kind, c.kana, c.romaji) contextmenu=showForms(c.kana, c.key, c.hasForms) aria-label=(c.kind == "close" ? "Close other forms" : `${c.kana}, ${c.romaji}`) testId=(c.kind == "close" ? "dot-close" : `kana-${c.romaji}`) appearance="none" width=50 height=50 border-radius=25 border="none" padding=0 background-color=(c.kind == "close" ? "-exact-system-red" : rowColor(colorIndex, ri)) background-image=(c.kind == "close" ? "none" : rowShade(colorIndex, ri)) display="flex" flex-direction="column" align-items="center" justify-content="center"
+                              button id=`dot-${c.key}` press=pressDot(c.kind, c.kana, c.romaji) contextmenu=showForms(c.kana, c.key, c.hasForms) aria-label=(c.kind == "close" ? "Close other forms" : c.kind == "kana" ? `${c.kana}, ${c.romaji}` : gameLabel(c.kind, c.kana)) testId=(c.kind == "close" ? "dot-close" : c.kind == "kana" ? `kana-${c.romaji}` : gameTestId(c.kind, c.romaji)) appearance="none" width=50 height=50 border-radius=25 border="none" padding=0 background-color=(c.kind == "close" ? "-exact-system-red" : game != "" ? gameColor(c.kind, (c.kind == "left" and c.kana == selL) or (c.kind == "right" and c.romaji == selR), flash) : rowColor(colorIndex, ri)) background-image=(c.kind == "close" or game != "" ? "none" : rowShade(colorIndex, ri)) display="flex" flex-direction="column" align-items="center" justify-content="center"
                                 // A table dot fades out fast when the forms open, and back in when they close.
-                                animation=(c.kind == "kana" and c.level == 0 ? "fadein 140ms ease-out both" : "none")
+                                animation=(c.kind != "close" and c.level == 0 ? "fadein 140ms ease-out both" : "none")
                                 -exact-exit-animation="fadeout 120ms ease-in both"
                                 if c.kind == "close"
                                   // exact-accept lower-colour-one-scheme
                                   image "symbol:close" color="#ffffff" width=24 height=24
+                                else if c.kind == "start"
+                                  // exact-accept lower-colour-one-scheme
+                                  image "symbol:play-fill" color="#ffffff" width=24 height=24
+                                else if c.kind == "again"
+                                  // exact-accept lower-colour-one-scheme
+                                  image "symbol:refresh" color="#ffffff" width=24 height=24
                                 else
                                   // exact-accept lower-colour-one-scheme
-                                  text c.kana font-size=(c.caption != "" and showLabels ? 20 : c.kana.length > 1 ? 22 : 30) line-height=1.1 color="#ffffff"
+                                  text c.kana font-size=(c.caption != "" and showLabels ? 20 : c.kana.length > 2 ? 18 : c.kana.length > 1 ? 22 : 30) line-height=1.1 color="#ffffff" font-variant-numeric="tabular-nums"
                                   if c.caption != "" and showLabels
                                     // exact-accept lower-colour-one-scheme
                                     text c.caption font-size=10 line-height=1 color="#ffffff"
@@ -430,6 +589,12 @@ component ExactKana
           text "Yes, Delete!!"
         button commandfor="delete-really" command="close" testId="delete-no-really"
           text "No"
+      dialog id="quit-ask" role="alertdialog" aria-label="Leave the game?"
+        text "This game will end."
+        button press=quitGame destructive=true commandfor="quit-ask" command="close" testId="quit-yes"
+          text "Leave"
+        button press=resume commandfor="quit-ask" command="close" testId="quit-no"
+          text "Keep Playing"
       dialog id="notice" role="alertdialog" aria-label="Exact Kana"
         text notice testId="notice-text"
         button commandfor="notice" command="close" testId="notice-ok"
