@@ -222,7 +222,7 @@ test "the game: Start, a countdown, a match scores, a miss stays, and the minute
   expect state game == "play"
   expect tree has "game-l-mo"
   expect tree has "game-r-mo"
-  expect tree missing "game-r-e"
+  expect tree missing "game-r-yu"
   tap "game-l-mo"
   expect state selL == "モ"
   tap "game-r-mo"
@@ -234,15 +234,15 @@ test "the game: Start, a countdown, a match scores, a miss stays, and the minute
   expect tree missing "game-l-mo"
   expect tree missing "game-r-mo"
   expect text "game-score" == "1"
-  tap "game-l-e"
-  tap "game-r-ku"
+  tap "game-l-yu"
+  tap "game-r-ko"
   expect state flash == "bad"
   clock +400
   expect state flash == ""
   expect state selL == ""
   expect state score == 1
-  expect tree has "game-l-e"
-  expect tree has "game-r-ku"
+  expect tree has "game-l-yu"
+  expect tree has "game-r-ko"
   clock +60000
   clock data
   expect state game == "over"
@@ -250,7 +250,7 @@ test "the game: Start, a countdown, a match scores, a miss stays, and the minute
   expect text "hud-best" == "1"
   expect text "game-score" == "1"
   expect tree has "game-again"
-  expect tree missing "game-l-e"
+  expect tree missing "game-l-yu"
   reload
   expect state bestKatakana == 1
 

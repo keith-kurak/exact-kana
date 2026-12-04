@@ -21,9 +21,9 @@ An [Exact](https://github.com/expo/exact) app that does what the Expo app
   circle changes the colour: five colours, then a rainbow with a hue a row. Each row is a
   little darker than the one over it. Both settings stay across launches.
 - **The matching game.** The game controller in the top bar opens it. Tap Start: after a
-  3-2-1 countdown, five kana are in the first column and five romaji in the last, with the score over them. Tap one of each.
+  3-2-1 countdown, seven kana are in the first column and seven romaji in the last, with the score over them. Tap one of each.
   A match turns green, scores a point and fades; a new pair of items takes its place. A miss
-  turns red for a moment and stays. Three pairs are on the board at a time: the other items
+  turns red for a moment and stays. Four pairs are on the board at a time: the other items
   have no partner until it comes later. The game lasts one minute. The top bar shows the
   time left, the script switch, the top score (one for katakana, one for hiragana) and a
   Leave button, which asks first while a game runs. The game is always blue. It is drawn on

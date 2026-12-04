@@ -103,8 +103,8 @@ function formsBoard(data: KanaData, focus: string, expand: string, roomUp: numbe
 
 // ---- The matching game, on the same board of dots ----
 // A game is its seed and the kana matched so far, in order: the board is replayed from them,
-// so the same seed and matches show the same board. Five kana are in the first column and five
-// romaji in the last. Three of each have a partner on the other side; the others wait for
+// so the same seed and matches show the same board. Seven kana are in the first column and seven
+// romaji in the last. Four of each have a partner on the other side; the others wait for
 // one that comes later.
 type Pair = { kana: string; romaji: string };
 const rand = (seed: number) => () => {
@@ -120,10 +120,10 @@ function gameSides(data: KanaData, seed: number, matched: string[]): { left: Pai
   const pool = poolOf(data), next = rand(seed);
   const pick = <T,>(from: T[]): T => from[Math.floor(next() * from.length)];
   const left: Pair[] = [];
-  while (left.length < 5) { const p = pick(pool); if (!left.includes(p)) left.push(p); }
-  // The first three kana have their romaji there; two romaji belong to kana not shown.
-  const right = left.slice(0, 3).map((p) => p.romaji);
-  while (right.length < 5) { const p = pick(pool); if (!left.includes(p) && !right.includes(p.romaji)) right.push(p.romaji); }
+  while (left.length < 7) { const p = pick(pool); if (!left.includes(p)) left.push(p); }
+  // The first four kana have their romaji there; three romaji belong to kana not shown.
+  const right = left.slice(0, 4).map((p) => p.romaji);
+  while (right.length < 7) { const p = pick(pool); if (!left.includes(p) && !right.includes(p.romaji)) right.push(p.romaji); }
   for (let i = right.length - 1; i > 0; i--) { const j = Math.floor(next() * (i + 1)); [right[i], right[j]] = [right[j], right[i]]; }
   for (const kana of matched) {
     const i = left.findIndex((p) => p.kana === kana);
@@ -132,15 +132,15 @@ function gameSides(data: KanaData, seed: number, matched: string[]): { left: Pai
     if (j < 0) continue;
     const restLeft = left.filter((_, k) => k !== i), restRight = right.filter((_, k) => k !== j);
     const pairs = restLeft.filter((p) => restRight.includes(p.romaji)).length;
-    // A new item is a partner for one that waits, or one more that has to wait. Three pairs
-    // stay on the board: under two, both new items are partners; at two, one of them is.
+    // A new item is a partner for one that waits, or one more that has to wait. Four pairs
+    // stay on the board: under three, both new items are partners; at three, one of them is.
     const fresh = () => {
       for (;;) {
         const p = pick(pool);
         if (p !== gone && !restLeft.includes(p) && !restRight.includes(p.romaji)) return p;
       }
     };
-    const both = pairs < 2, one = pairs === 2, leftPairs = both || (one && next() < 0.5), rightPairs = both || (one && !leftPairs);
+    const both = pairs < 3, one = pairs === 3, leftPairs = both || (one && next() < 0.5), rightPairs = both || (one && !leftPairs);
     const waitingRight = restRight.filter((r) => !restLeft.some((p) => p.romaji === r));
     const waitingLeft = restLeft.filter((p) => !restRight.includes(p.romaji));
     const wanted = leftPairs && waitingRight.length > 0 ? pick(waitingRight) : '';
@@ -162,8 +162,8 @@ function gameBoard(data: KanaData, view: string): KanaRow[] {
   const [mode, seed, matched, count, score] = view.split('|');
   const sides = mode === 'play' ? gameSides(data, Number(seed), matched === '' ? [] : matched.split(',')) : undefined;
   const info = (kind: string, text: string): Dot => ({ key: `${kind}-${text}`, kind, kana: text, romaji: '', caption: '', hasForms: false, ...still });
-  // Seven rows: the score in the first, then a free row, then the five rows of the field.
-  return [0, 1, 2, 3, 4, 5, 6].map((row) => {
+  // Nine rows: the score in the first, then a free row, then the seven rows of the field.
+  return [0, 1, 2, 3, 4, 5, 6, 7, 8].map((row) => {
     const cells = [0, 1, 2, 3, 4].map((c) => blank(`g${row}-${c}`));
     if (sides && row >= 2) {
       const { kana, romaji } = sides.left[row - 2];
@@ -171,7 +171,7 @@ function gameBoard(data: KanaData, view: string): KanaRow[] {
       cells[4] = { ...info('right', sides.right[row - 2]), romaji: sides.right[row - 2] };
     }
     if (row === 0 && (mode === 'play' || mode === 'over')) cells[2] = { ...info('score', score), key: 'score' };
-    if (row === 4) {
+    if (row === 5) {
       if (mode === 'ready') cells[2] = info('start', '');
       // One key for 3, 2 and 1, so the dot stays and only its number changes.
       if (mode === 'count') cells[2] = { ...info('count', count), key: 'count' };
