@@ -424,7 +424,8 @@ component ExactKana
                           text "ひらがな" font-size=10 color=(kanaType == "hiragana" ? "-exact-system-blue" : "-exact-secondary-label")
                       view flex=1
                       column align-items="center"
-                        text "TOP" font-size=10 color="-exact-secondary-label"
+                        // exact-accept lower-symbol-platform
+                        image "symbol:sf/crown" width=20 height=14 object-fit="contain" color="-exact-secondary-label" aria-hidden=true
                         text `${best}` font-size=20 font-weight=600 font-variant-numeric="tabular-nums" aria-label=`Top score ${best}` testId="hud-best"
                       button press=askQuit aria-label="Leave the game" testId="game-exit" buttonStyle="bordered"
                         image "symbol:close"
