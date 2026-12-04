@@ -91,7 +91,13 @@ shape Time
   epochAtZero: number
   utcOffset: number
 
-fn tintOf(i: number): string = i == 1 ? "-exact-system-orange" : i == 2 ? "-exact-system-purple" : i == 3 ? "-exact-system-pink" : i == 4 ? "-exact-system-green" : "-exact-system-blue"
+// Colour 5 is the rainbow: a hue a row, down the table.
+fn rainbowOf(row: number): string = row == 0 ? "-exact-system-red" : row == 1 ? "-exact-system-orange" : row == 2 ? "-exact-system-yellow" : row == 3 ? "-exact-system-green" : row == 4 ? "-exact-system-mint" : row == 5 ? "-exact-system-teal" : row == 6 ? "-exact-system-cyan" : row == 7 ? "-exact-system-blue" : row == 8 ? "-exact-system-indigo" : row == 9 ? "-exact-system-purple" : "-exact-system-pink"
+fn rowColor(color: number, row: number): string = color == 5 ? rainbowOf(row) : tintOf(color)
+// Each row is a little darker than the one over it: black over the colour, 3% more a row.
+// The rainbow takes one even shade, so the kana stay readable on its pale hues.
+fn rowShade(color: number, row: number): string = `linear-gradient(rgba(0,0,0,${color == 5 ? 0.12 : row * 0.03}), rgba(0,0,0,${color == 5 ? 0.12 : row * 0.03}))`
+fn tintOf(i: number): string = i == 5 ? "-exact-system-indigo" : i == 1 ? "-exact-system-orange" : i == 2 ? "-exact-system-purple" : i == 3 ? "-exact-system-pink" : i == 4 ? "-exact-system-green" : "-exact-system-blue"
 // A dot slides back in with its level: a yōon first, the column of forms with the rest.
 fn isFolded(level: number, folding: string): bool = (level == 2 and folding != "") or (level == 1 and folding == "all")
 fn kanaOf(w: Word): string = w.letters.map(l => l.kana).join("")
@@ -144,7 +150,7 @@ component ExactKana
   action toggleLabels
     showLabels = not showLabels
   action nextColor
-    colorIndex = colorIndex >= 4 ? 0 : colorIndex + 1
+    colorIndex = colorIndex >= 5 ? 0 : colorIndex + 1
   action toggleKanaType
     kanaType = kanaType == "katakana" ? "hiragana" : "katakana"
     focus = ""
@@ -263,7 +269,7 @@ component ExactKana
                     row min-height=64 box-sizing="border-box" align-items="center" gap=12 padding="6px 16px"
                       button press=toggleLabels aria-label="Vowels and consonants" aria-pressed=showLabels testId="labels" appearance="none" background-color="transparent" border="none" padding=0
                         text "aiueo" font-style="italic" font-size=26 color=(showLabels ? tint : "-exact-secondary-label")
-                      button press=nextColor aria-label="Change colour" testId="color" appearance="none" width=32 height=32 border-radius=16 border="2px solid" border-color="-exact-label" background-color=tint padding=0
+                      button press=nextColor aria-label="Change colour" testId="color" appearance="none" width=32 height=32 border-radius=16 border="2px solid" border-color="-exact-label" background-color=tint background-image=(colorIndex == 5 ? "conic-gradient(#ff3b30, #ff9500, #ffcc00, #34c759, #00c7be, #007aff, #af52de, #ff2d55, #ff3b30)" : "none") padding=0
                       button press=toggleKanaType aria-label=(kanaType == "katakana" ? "Katakana. Switch to hiragana" : "Hiragana. Switch to katakana") testId="kana-type" appearance="none" background-color="transparent" border="none" padding=0
                         column align-items="center" gap=3
                           text "カタカナ" font-size=10 color=(kanaType == "katakana" ? tint : "-exact-secondary-label")
@@ -284,7 +290,7 @@ component ExactKana
                       text (focus == "" ? v : " ") flex=1 text-align="center" font-size=16 color="-exact-secondary-label"
               scroll id="table" position="absolute" inset=0
                 column padding-top=(showLabels ? "calc(var(--exact-safe-area-inset-top) + 96px)" : "calc(var(--exact-safe-area-inset-top) + 68px)") padding-bottom="calc(var(--exact-safe-area-inset-bottom) + 96px)"
-                  for r in table key=r.key
+                  for r, ri in table key=r.key
                     row align-items="center"
                       text (showLabels ? r.consonant : "") width=32 text-align="center" font-size=16 color="-exact-secondary-label"
                       // Five equal places, 66 high: a slide of 100% is one place across or one row.
@@ -296,11 +302,11 @@ component ExactKana
                             transition="translate 200ms ease-in, opacity 200ms ease-in"
                             // A ring round a dot says a long press does something there.
                             if c.hasForms
-                              view position="absolute" left="calc(50% - 29px)" top=4 width=58 height=58 box-sizing="border-box" border-radius=29 border="2px solid" border-color=tint pointer-events="none" aria-hidden=true
+                              view position="absolute" left="calc(50% - 29px)" top=4 width=58 height=58 box-sizing="border-box" border-radius=29 border="2px solid" border-color=rowColor(colorIndex, ri) pointer-events="none" aria-hidden=true
                                 animation=(c.level == 0 ? "fadein 140ms ease-out both" : "none")
                                 -exact-exit-animation="fadeout 120ms ease-in both"
                             if c.kind != "blank"
-                              button id=`dot-${c.key}` press=pressDot(c.kind, c.kana, c.romaji) contextmenu=showForms(c.kana, c.key, c.hasForms) aria-label=(c.kind == "close" ? "Close other forms" : `${c.kana}, ${c.romaji}`) testId=(c.kind == "close" ? "dot-close" : `kana-${c.romaji}`) appearance="none" width=50 height=50 border-radius=25 border="none" padding=0 background-color=(c.kind == "close" ? "-exact-system-red" : tint) display="flex" flex-direction="column" align-items="center" justify-content="center"
+                              button id=`dot-${c.key}` press=pressDot(c.kind, c.kana, c.romaji) contextmenu=showForms(c.kana, c.key, c.hasForms) aria-label=(c.kind == "close" ? "Close other forms" : `${c.kana}, ${c.romaji}`) testId=(c.kind == "close" ? "dot-close" : `kana-${c.romaji}`) appearance="none" width=50 height=50 border-radius=25 border="none" padding=0 background-color=(c.kind == "close" ? "-exact-system-red" : rowColor(colorIndex, ri)) background-image=(c.kind == "close" ? "none" : rowShade(colorIndex, ri)) display="flex" flex-direction="column" align-items="center" justify-content="center"
                                 // A table dot fades out fast when the forms open, and back in when they close.
                                 animation=(c.kind == "kana" and c.level == 0 ? "fadein 140ms ease-out both" : "none")
                                 -exact-exit-animation="fadeout 120ms ease-in both"
