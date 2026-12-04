@@ -224,6 +224,7 @@ component ExactKana
       folding = ""
       if game != ""
         game = "ready"
+        timeLeft = 60
         demoStep = 0
         demoOn = true
   // The game: the controller opens it on Start; Start counts 3, 2, 1, then a minute of play.
@@ -231,6 +232,7 @@ component ExactKana
     demoStep = demoStep + 1
   action openGame
     game = "ready"
+    timeLeft = 60
     demoStep = 0
     demoOn = true
     focus = ""
@@ -321,6 +323,7 @@ component ExactKana
     if not running
       gameKind = gameKind == "match" ? "cross" : "match"
       game = "ready"
+      timeLeft = 60
       demoStep = 0
       demoOn = true
   // A match shows green, fades, then leaves the board; a miss shows red, then is let go.

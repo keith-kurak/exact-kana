@@ -295,6 +295,8 @@ test "the game keeps a top score for each script, and Leave asks first"
   tap "quit-no"
   clock settle
   expect state game == "play"
+  clock +5000
+  expect state timeLeft <= 56
   tap "game-exit"
   clock settle
   tap "quit-yes"
@@ -302,6 +304,9 @@ test "the game keeps a top score for each script, and Leave asks first"
   clock settle
   expect state game == ""
   expect tree has "kana-ka"
+  tap "play-game"
+  clock data
+  expect text "hud-time" == "1:00"
 
 test "the cross game: a right answer adds to the chain, a wrong one ends it, the score is the longest chain"
   tap "continue"
