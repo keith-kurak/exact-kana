@@ -294,6 +294,11 @@ component ExactKana
                             animation=(c.enter == "" ? "none" : `${c.enter} 220ms ease-out both`)
                             translate=(isFolded(c.level, folding) ? `${c.dx * 100}% ${c.dy * 100}%` : "0% 0%") opacity=(isFolded(c.level, folding) ? 0 : 1)
                             transition="translate 200ms ease-in, opacity 200ms ease-in"
+                            // A ring round a dot says a long press does something there.
+                            if c.hasForms
+                              view position="absolute" left="calc(50% - 29px)" top=4 width=58 height=58 box-sizing="border-box" border-radius=29 border="2px solid" border-color=tint pointer-events="none" aria-hidden=true
+                                animation=(c.level == 0 ? "fadein 140ms ease-out both" : "none")
+                                -exact-exit-animation="fadeout 120ms ease-in both"
                             if c.kind != "blank"
                               button id=`dot-${c.key}` press=pressDot(c.kind, c.kana, c.romaji) contextmenu=showForms(c.kana, c.key, c.hasForms) aria-label=(c.kind == "close" ? "Close other forms" : `${c.kana}, ${c.romaji}`) testId=(c.kind == "close" ? "dot-close" : `kana-${c.romaji}`) appearance="none" width=50 height=50 border-radius=25 border="none" padding=0 background-color=(c.kind == "close" ? "-exact-system-red" : tint) display="flex" flex-direction="column" align-items="center" justify-content="center"
                                 // A table dot fades out fast when the forms open, and back in when they close.
